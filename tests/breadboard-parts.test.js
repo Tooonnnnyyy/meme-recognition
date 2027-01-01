@@ -20,9 +20,14 @@ test('what lies on the board is cut out of the photo, holes and plastic are not'
   }
 })
 
-test('beside the board the photo stays, a little dimmer', () => {
+test('beside the board the photo steps back into the dark', () => {
   const { frame, lens } = scene({ pitch: 20 }, () => false), seen = new BoardTracker().update(frame), data = cutOut(frame, lens, seen), q = (4 * frame.width + 4) * 4
-  assert.ok(data[q + 3] > 180 && data[q + 3] < 230); assert.equal(data[q], frame.data[q])
+  assert.ok(data[q + 3] > 110 && data[q + 3] < 145, `${data[q + 3]}`); assert.equal(data[q], frame.data[q])
+})
+
+test('what reaches over the edge of the board fades out there instead of being cut off', () => {
+  const { alpha } = scene({ pitch: 16 }, (u, v) => Math.abs(u - 15) < 1 && v > 5), edge = 11 + 4.8, bare = alpha(24, edge + 0.7)
+  assert.ok(alpha(15, edge - 0.4) > 0.9); assert.ok(alpha(15, edge + 0.7) > 0.85, `just outside ${alpha(15, edge + 0.7).toFixed(2)}`); assert.ok(Math.abs(alpha(15, edge + 5) - bare) < 0.03, 'further out like the table'); assert.ok(Math.abs(bare - 0.5) < 0.05, `table ${bare.toFixed(2)}`)
 })
 
 test('something that covers a long stretch of the board is still a part, all the way through', () => {

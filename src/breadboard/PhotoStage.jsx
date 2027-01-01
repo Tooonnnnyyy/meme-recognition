@@ -8,6 +8,7 @@ const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], Arrow
 const LINGER = 1150, GLIDE = 660                       // ms: the board is seen whole first, then the photo moves in
 const HOLD = 230, SLIP = 9                             // ms, pixels: a finger that stays wants the magnifier, one that moves off wants to move the photo
 const TWICE = 500, NEAR = 8                            // ms, pixels: a second press so soon and so close belongs to the first
+const AWAY = 12                                        // pixels: a mouse that moved on so far wants the magnifier again
 const REACH = { mouse: 0.75, touch: 1 }                // holes
 
 // The middle of the magnifier: above a finger, to the right of a mouse, always inside the photo.
@@ -26,13 +27,13 @@ function glassAt(x, y, finger, [w, h]) {
 // keep: the part of the photo to show; linger: the first time, show all of it for a moment.
 // turn: changes with every question; the photo then goes back to `keep`, unless stay.
 export function PhotoStage({ shot, found, cut, keep, linger = false, children, marks = NONE, dots = NONE, notes = NONE, every = false, ruler = false, aim, aimed = null, turn = 0, stay = false, nameOf = same, label, story, onHole, onPoint, onAim, onMiss, onThere, onSettled }) {
-  const box = useRef(null), canvas = useRef(null), over = useRef(null), glass = useRef(null), name = useRef(null), view = useRef(null), layer = useRef(null), now = useRef({}), came = useRef(false), mouse = useRef(null), [spoken, setSpoken] = useState('')
+  const box = useRef(null), canvas = useRef(null), over = useRef(null), glass = useRef(null), name = useRef(null), view = useRef(null), layer = useRef(null), now = useRef({}), came = useRef(false), mouse = useRef(null), spent = useRef(null), [spoken, setSpoken] = useState('')
   now.current = { shot, found, aim, aimed, nameOf, onHole, onPoint, onAim, onMiss, onThere, onSettled }
 
   useEffect(() => {
-    const { width, height } = shot.picture, v = view.current = new PhotoView(canvas.current, { lens: null, size: [width, height], keep: { x: 0, y: 0, w: width, h: height }, whole: true, calm: calm(), onSettled: s => now.current.onSettled?.(s), onFit: () => { l.draw(); if (mouse.current && v.glide && now.current.aim) show(...mouse.current) } }), l = layer.current = new Layer(over.current, v)
+    const { width, height } = shot.picture, v = view.current = new PhotoView(canvas.current, { lens: null, size: [width, height], keep: { x: 0, y: 0, w: width, h: height }, whole: true, calm: calm(), onSettled: s => now.current.onSettled?.(s), onFit: () => { l.draw(); if (mouse.current && v.glide && now.current.aim && !rests(mouse.current)) show(...mouse.current) } }), l = layer.current = new Layer(over.current, v)
     v.setPicture(shot.picture, null, shot.big)
-    const size = new ResizeObserver(() => { const r = box.current?.getBoundingClientRect(); if (r) { v.resize(r.width, r.height); l.resize() } }), wake = () => v.kick()
+    const size = new ResizeObserver(() => { const r = box.current?.getBoundingClientRect(); if (r?.width) { v.resize(r.width, r.height); l.resize() } }), wake = () => v.kick()
     size.observe(box.current); document.addEventListener('visibilitychange', wake); document.fonts?.ready.then(() => l.draw())
     return () => { size.disconnect(); document.removeEventListener('visibilitychange', wake); v.dispose(); l.dispose() }
   }, [shot])
@@ -47,6 +48,8 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
   useEffect(() => { const v = view.current; if (!story) { v.rest(); v.setStory(null); return } const on = v.began !== null; v.setStory(story); if (!on) v.play() }, [story])
   useEffect(() => { if (!aimed) hide() }, [aim, aimed])
 
+  // After a click the mouse often stays where it is, and the next leg is close by: the magnifier would cover it.
+  const rests = ([x, y]) => Boolean(spent.current) && Math.hypot(x - spent.current.p[0], y - spent.current.p[1]) < AWAY
   const hide = () => { glass.current.classList.remove('on'); name.current.textContent = ''; layer.current?.set({ hover: null }) }
   // Shows what is under the finger, enlarged, beside or above it.
   const show = (x, y, touch) => {
@@ -61,15 +64,15 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
   }
 
   useEffect(() => {
-    const el = box.current, down = new Map(); let doing = null, pinch = null, start = null, last = null, spent = null, timer = 0
+    const el = box.current, down = new Map(); let doing = null, pinch = null, start = null, last = null, timer = 0
     const spot = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
     const two = () => { const [a, b] = [...down.values()]; return { far: Math.hypot(a[0] - b[0], a[1] - b[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } }
     // The photo moves under the magnifier: what was chosen keeps its ring, and its name beside it.
     const cover = () => { glass.current.classList.remove('on'); if (now.current.aimed?.hole) layer.current.set({ hover: now.current.aimed.hole, named: true }); else hide() }
-    const mark = (got, p) => { if (!got) { now.current.onMiss(); return } spent = { p, at: performance.now() }; if (got.hole) now.current.onHole(got.hole); else now.current.onPoint(got.at) }
+    const mark = (got, p) => { if (!got) { now.current.onMiss(); return } spent.current = { p, at: performance.now() }; if (got.hole) now.current.onHole(got.hole); else now.current.onPoint(got.at) }
     const press = e => {
       if (e.button || e.target.closest('a')) return
-      const p = spot(e); if (spent && performance.now() - spent.at < TWICE && Math.hypot(p[0] - spent.p[0], p[1] - spent.p[1]) < NEAR) return
+      const p = spot(e), was = spent.current; if (was && performance.now() - was.at < TWICE && Math.hypot(p[0] - was.p[0], p[1] - was.p[1]) < NEAR) return
       clearTimeout(timer); down.set(e.pointerId, p); el.setPointerCapture?.(e.pointerId)
       if (down.size > 1) { doing = 'pinch'; pinch = two(); cover(); return }
       start = p; last = null
@@ -85,12 +88,12 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
       if (doing === 'wait' && far > SLIP) { clearTimeout(timer); doing = view.current.zoomed() ? 'pan' : 'aim'; if (doing === 'pan') cover() }
       if (doing === 'click' && far > 6) { doing = 'pan'; hide() }
       if (doing === 'pan') { if (was) view.current.zoom(1, p, [p[0] - was[0], p[1] - was[1]]); return }
-      if (doing === 'aim') last = show(...p, true); else if (now.current.aim && e.pointerType === 'mouse') show(...p)
+      if (doing === 'aim') last = show(...p, true); else if (now.current.aim && e.pointerType === 'mouse' && !rests(p)) { spent.current = null; show(...p) }
     }
     const lift = e => {
       if (!down.delete(e.pointerId)) return; clearTimeout(timer); if (doing === 'pinch') { if (!down.size) doing = null; return }
       const p = spot(e), was = doing; doing = null
-      if (was === 'click') mark(show(...p), p); else if (was === 'wait' || was === 'aim') { const got = was === 'aim' ? last : show(...p, true); now.current.onAim(got); if (!got) hide() }
+      if (was === 'click') { mark(show(...p), p); hide() } else if (was === 'wait' || was === 'aim') { const got = was === 'aim' ? last : show(...p, true); now.current.onAim(got); if (!got) hide() }
     }
     const drop = e => { clearTimeout(timer); down.delete(e.pointerId); if (!down.size) doing = null; cover() }, leave = e => { if (e.pointerType !== 'mouse') return; mouse.current = null; if (!down.size) cover() }
     const wheel = e => { e.preventDefault(); if (now.current.aimed) cover(); view.current.zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.006), spot(e)) }

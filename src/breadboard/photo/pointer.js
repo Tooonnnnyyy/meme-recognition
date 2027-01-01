@@ -10,6 +10,8 @@ const WAVE = 900, SHOWN = 5.4                          // ms; holes across the m
 
 // The holes that share one piece of metal with this one.
 export const stripOf = (boardId, hole) => { const board = getBoard(boardId), net = clipOf(board, hole); return board.holes.filter(h => h.net === net).map(h => h.id) }
+// The holes that lie on the photo, of a board that may reach beyond it.
+export const holesOn = ({ lens, boardId }, [w, h]) => getBoard(boardId).holes.map(x => x.id).filter(id => { const [x, y] = lens.hole(id); return x >= 0 && y >= 0 && x <= w && y <= h })
 // Its outline as the two ends of a thick line; a rail is drawn hole by hole instead.
 const endsOf = holes => [holes[0], holes.at(-1)]
 
@@ -53,7 +55,7 @@ export class Layer {
     this.taken = []; for (const n of this.notes) this.note(n)
     if (!found) return
     const { lens, boardId } = found, at = id => view.spot(lens.hole(id)), size = id => lens.pitch(...lens.place(id)) * view.fit.scale
-    if (this.every) { c.fillStyle = AMBER; for (const h of getBoard(boardId).holes) { const p = at(h.id); c.beginPath(); c.arc(p.x, p.y, Math.max(1.6, size(h.id) * 0.15), 0, 7); c.fill() } }
+    if (this.every) for (const [color, more] of [['rgba(6,16,28,.75)', 1.4], [AMBER, 0]]) { c.fillStyle = color; for (const id of holesOn(found, view.size)) { const p = at(id); c.beginPath(); c.arc(p.x, p.y, Math.max(1.6, size(id) * 0.15) + more, 0, 7); c.fill() } }
     if (now - this.wave < WAVE + 500) { this.ripple(now, at, size); cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(t => this.draw(t)) }
     if (this.ruler && kindOf(boardId).railGroups) this.numbers(lens)
     if (this.hover) this.strip(stripOf(boardId, this.hover), at, size(this.hover))

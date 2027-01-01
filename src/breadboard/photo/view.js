@@ -1,6 +1,7 @@
 // Puts the X-ray of a photo on a canvas, bottom to top: photo, film, metal, current
 // inside the metal, the parts cut out of the photo, current in the wires, light, rings.
 import { clipsBetween, filmOf, fitPicture, metalOf, piece, pointAt, zoomPicture } from './film.js'
+import { layNames } from './label.js'
 import { halfPlane } from './lens.js'
 import { getBoard } from '../core/board.js'
 
@@ -52,9 +53,12 @@ export class PhotoView {
   play(now = performance.now()) { this.still = null; this.film(); this.began = now - (this.calm ? 1e6 : 0); this.started = this.began + SWEEP + WAIT; this.settled = false; this.kick() }
   rest() { this.still = null; this.began = null; this.kick() }
 
+  // When only the height changes, as the bar of a phone's browser comes and goes or the paper
+  // below needs another line, whoever moved in on something stays there.
   resize(width, height, dpr = Math.min(2, window.devicePixelRatio || 1)) {
+    const stays = this.css?.[0] === width && this.zoomed()
     this.still = null; this.css = [width, height]; this.canvas.width = Math.round(width * dpr); this.canvas.height = Math.round(height * dpr); this.dpr = dpr
-    this.glide = null; this.fit = fitPicture(this.size, this.keep, width, height, this.whole); this.draw(performance.now()); this.onFit?.(); this.kick()
+    this.glide = null; this.fit = stays ? zoomPicture(this.fit, this.size, this.css, 1, [0, 0]) : fitPicture(this.size, this.keep, width, height, this.whole); this.draw(performance.now()); this.onFit?.(); this.kick()
   }
   // Moves in on a part of the picture.
   approach(keep) { this.keep = keep; if (!this.css) return; this.still = null; this.glide = { from: this.fit, to: fitPicture(this.size, keep, ...this.css, this.whole), at: performance.now() - (this.calm ? 1e6 : 0) }; this.kick() }
@@ -82,7 +86,7 @@ export class PhotoView {
     const { ctx: c, fit: f, dpr: d, story, size: [w, h], pitch } = this
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.canvas.width, this.canvas.height); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); c.lineJoin = c.lineCap = 'round'
     const over = this.began !== null && story ? (now - this.started) * SPEED - story.path.total : -1
-    if (over > 1300 && !this.fade && !this.calm) { if (!this.still) this.keep_(now); if (this.still !== 'making') { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.still, 0, 0); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); const goes = story.lit || story.round; if (goes) this.beads(story, story.path.total, 1, now); if (story.lit) this.light(story, 1, now); return goes } }
+    if (over > 1300 && !this.fade && !this.calm) { if (!this.still) this.keep_(now); if (this.still !== 'making') { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.still, 0, 0); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); const goes = story.lit || story.round; if (goes) this.beads(story, story.path.total, 1, now); if (story.lit) this.light(story, 1, now); this.names(story, 1); return goes } }
     const age = this.fade ? (now - this.fade.at) / 320 : 1, old = age < 1 ? this.fade : null; if (age >= 1) this.fade = null
     const both = (now_, before) => { if (old && before) { c.drawImage(before, 0, 0, w, h); c.globalAlpha = age; c.drawImage(now_, 0, 0, w, h); c.globalAlpha = 1 } else c.drawImage(now_, 0, 0, w, h) }
     both(this.sharp && f.scale * d > 1 ? this.sharp : this.picture, old?.picture)
@@ -99,13 +103,13 @@ export class PhotoView {
     }
     if (story && head >= 0) this.current(story, head, stuck, now, false)
     if (on && this.still !== 'making') this.light(story, Math.min(1, (head - (lampAt.from + lampAt.to) / 2) / (SPEED * 240)), now)
-    if (stuck) this.rings(story, Math.min(1, (head - end) / (SPEED * 260)))
-    if (story && head >= 0 && (story.lit ? on : stuck)) this.names(story, Math.min(1, (head - (story.lit ? lampAt.to : end)) / (SPEED * 260) + (story.lit ? 1 : 0)))
+    if (stuck || on) this.rings(story, Math.min(1, (head - (on ? lampAt.to : end)) / (SPEED * 260)))
+    if (story && head >= 0 && (story.lit ? on : stuck) && this.still !== 'making') this.names(story, Math.min(1, (head - (story.lit ? lampAt.to : end)) / (SPEED * 260) + (story.lit ? 1 : 0)))
     if (story && !this.settled && head >= (story.lit ? (lampAt?.to ?? end) : end)) { this.settled = true; queueMicrotask(() => this.onSettled?.(story)) }
     return Boolean(this.glide) || Boolean(!this.calm && (old || (this.began !== null && (t < 1 || (story && (head < end || story.lit || story.round || head < end + 1200))))))
   }
 
-  // A copy of the finished picture without what keeps moving.
+  // A copy of the finished picture without what keeps moving, and without the names above that.
   keep_(now) {
     this.still = 'making'; this.draw(now); const copy = canvasOf(this.canvas.width, this.canvas.height); copy.getContext('2d').drawImage(this.canvas, 0, 0); this.still = copy
   }
@@ -120,7 +124,7 @@ export class PhotoView {
     const { ctx: c, lens, boardId, pitch } = this
     for (const s of story.way) {
       if (!s.under || head < s.from) continue
-      const m = metalOf(lens, boardId, s.hole), dead = story.short || (stuck && !story.ask && !story.round && s === story.way.at(-1)), a = Math.min(1, (head - s.from) / (SPEED * 160))
+      const m = metalOf(lens, boardId, s.hole), dead = story.short || (stuck && !story.ask && !story.round && !s.goal && s === story.way.at(-1)), a = Math.min(1, (head - s.from) / (SPEED * 160))
       c.save(); c.globalAlpha = a; c.shadowColor = dead ? RED : `rgba(${AMBER},.9)`; c.shadowBlur = 20 * this.dpr * this.fit.scale
       c.beginPath(); trail(c, m.outline); c.closePath(); c.fillStyle = dead ? 'rgba(255,90,77,.5)' : `rgba(${AMBER},.5)`; c.fill(); c.shadowBlur = 0
       c.lineWidth = pitch * 0.05; c.strokeStyle = dead ? '#ffb1a9' : '#ffe3a0'; c.stroke(); c.beginPath(); m.springs.forEach(p => trail(c, p)); c.lineWidth = pitch * 0.05; c.strokeStyle = dead ? 'rgba(255,214,208,.8)' : 'rgba(255,240,205,.85)'; c.stroke(); c.restore()
@@ -162,6 +166,7 @@ export class PhotoView {
 
   // The leg to move, where it belongs and the strip that waits there; yellow where nobody could see.
   rings({ rings }, a) {
+    if (a <= 0) return
     const { ctx: c, lens, pitch, fit } = this, thick = Math.max(3 / fit.scale, pitch * 0.07), dash = [pitch * 0.2, pitch * 0.16]
     for (const { hole, tone, strip } of rings) {
       const color = TONES[tone], [x, y] = lens.hole(hole), wrong = tone === 'wrong'
@@ -171,10 +176,17 @@ export class PhotoView {
     }
   }
 
-  // Names of the places the text talks about.
+  // Names of the places the text talks about, on dark plates. While the picture moves in they
+  // already stand where they will fit at its end.
   names(story, a) {
-    const { ctx: c, pitch, fit } = this; c.save(); c.globalAlpha = a; c.font = `740 ${Math.max(15 / fit.scale, pitch * 0.66).toFixed(1)}px "Atkinson Hyperlegible Next Variable", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = 'rgba(4,12,22,.95)'; c.shadowBlur = 7 * this.dpr
-    for (const { text, tone, at } of story.names || []) { c.fillStyle = tone === 'wrong' ? '#ff8f85' : tone === 'right' ? GREEN : '#ffdf95'; c.fillText(text, ...at) }
+    if (!story.names?.length || a <= 0) return
+    const { ctx: c, lens, pitch, css: [width, height] } = this, { scale, x, y } = this.glide?.to || this.fit, size = Math.max(15 / scale, pitch * 0.66), high = size * 1.34, wide = text => c.measureText(text).width + size * 0.5
+    c.save(); c.globalAlpha = a; c.font = `740 ${size.toFixed(1)}px "Atkinson Hyperlegible Next Variable", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'
+    const rings = story.rings.map(({ hole }) => { const [p, q] = lens.hole(hole); return { x: p, y: q, r: pitch * 0.56 } }), edge = 3 / scale
+    for (const { text, tone, at: [p, q] } of layNames(story.names.map(n => ({ ...n, spots: n.spots || [n.at] })), { wide, high, rings, inside: [edge - x / scale, edge - y / scale, (width - x) / scale - edge, (height - y) / scale - edge] })) {
+      const w = wide(text); c.fillStyle = 'rgba(9,24,40,.84)'; c.beginPath(); c.roundRect(p - w / 2, q - high / 2, w, high, size * 0.16); c.fill()
+      c.fillStyle = tone === 'wrong' ? '#ff9a90' : tone === 'right' ? '#6fe0a0' : '#ffdf95'; c.fillText(text, p, q + size * 0.05)
+    }
     c.restore()
   }
 }

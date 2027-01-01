@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ENDS, moved, railInDoubt, verdictOf } from '../src/breadboard/core/checkup.js'
+import { ENDS, alarmOf, asMarked, moved, railInDoubt, verdictOf } from '../src/breadboard/core/checkup.js'
 import { clipOf } from '../src/breadboard/core/circuit.js'
 import { getBoard } from '../src/breadboard/core/board.js'
 
@@ -55,9 +55,16 @@ test('a short circuit also says what to move once the cable is out', () => {
 })
 
 test('a short circuit is said first, also when no single leg can be named', () => {
-  const heap = verdictOf({ signal: 'B-3', 'resistor-1': 'B-37', 'resistor-2': 'B-6', long: 'B-15', short: 'c4', ground: 'B-18' }, { boardId: 'full' }); assert.deepEqual([heap.kind, heap.alarm], ['lost', 'short'])
+  const heap = { signal: 'B-3', 'resistor-1': 'B-37', 'resistor-2': 'B-6', long: 'B-15', short: 'B+4', ground: 'B-18' }, v = verdictOf(heap, { boardId: 'full' }); assert.deepEqual([v.kind, v.alarm], ['lost', 'short'])
+  const one = verdictOf({ ...heap, short: 'c4' }, { boardId: 'full' }); assert.deepEqual([one.kind, one.step], ['short', 'move'], 'one leg in a row is enough to start from')
   const half = verdictOf({ signal: 'B+3', 'resistor-1': 'T-2', 'resistor-2': null, long: null, short: null, ground: 'B+4' }); assert.deepEqual([half.kind, half.alarm], ['blind', 'short'])
   assert.equal(verdictOf({ ...right, 'resistor-2': null, long: null }).alarm, null)
+})
+
+test('what may burn comes first, whatever else there is to say', () => {
+  assert.equal(alarmOf(verdictOf({ ...right, signal: 'a16', ground: 'b16' })), 'short'); assert.equal(alarmOf(verdictOf({ signal: 'a20', 'resistor-1': 'b20', 'resistor-2': 'b25', long: 'd20', short: 'd21', ground: 'a21' })), 'burn')
+  assert.equal(alarmOf(verdictOf({ signal: 'B-3', 'resistor-1': 'B-37', 'resistor-2': 'B-6', long: 'B-15', short: 'B+4', ground: 'B-18' }, { boardId: 'full' })), 'short')
+  for (const calm of [right, { ...right, 'resistor-2': 'c14' }, { ...right, long: 'd16', short: 'd15' }, { ...right, short: null }]) assert.equal(alarmOf(verdictOf(calm)), null); assert.equal(alarmOf(null), null)
 })
 
 test('a guess about a hidden leg is never told as a fact', () => {
@@ -134,4 +141,55 @@ test('whatever was marked, the leg to move is one that somebody has seen, and on
     const v = verdictOf(marks, { legsKnown }); for (const a of v.assume || []) assert.equal(marks[a.end], null, JSON.stringify(marks)); if (v.step) { assert.ok(v.shown.hole); assert.equal(marks[v.shown.end], v.shown.hole, JSON.stringify(marks)) } if (v.step === 'move') assert.equal(v.shown.hole, v.from)
     if (v.d) assert.ok(v.d.parts.find(p => p.type === 'led').ends.every(Boolean), JSON.stringify(marks))
   }
+})
+
+// What the page does with an answer: it plays a move on the screen, or writes down where a hidden leg is.
+const played = (marks, options) => {
+  const kinds = []; let steps = []
+  for (let n = 0; n < 12; n++) {
+    const v = asMarked(verdictOf(steps.reduce(moved, marks), options), steps); kinds.push(v.kind); if (['works', 'blind', 'lost'].includes(v.kind)) break
+    if (v.kind === 'look') { assert.equal(marks[v.end], null, `${v.end} was seen in ${marks[v.end]}`); marks = { ...marks, [v.end]: v.hole } } else steps = [...steps, v]
+  }
+  return kinds
+}
+
+test('the lamp is the wrong way round and one leg of it is out of sight: "it is there" ends it', () => {
+  const back = { signal: 'a10', 'resistor-1': 'b10', 'resistor-2': 'b15', long: 'd20', short: 'd15', ground: 'e20' }
+  for (const hidden of ['long', 'short']) assert.deepEqual(played({ ...back, [hidden]: null }), ['turn', 'look', 'works'], hidden)
+  assert.deepEqual(played(back), ['turn', 'works'])
+})
+
+test('after the lamp was turned on the screen, a leg still goes by the name it was marked with', () => {
+  const marks = { signal: 'e11', 'resistor-1': 'd9', 'resistor-2': 'c10', long: 'T+6', short: 'b11', ground: 'd10' }, first = verdictOf(marks); assert.equal(first.step, 'turn')
+  const then = verdictOf(moved(marks, first)); assert.deepEqual([then.step, then.end, then.from], ['move', 'short', 'T+6'], 'on the real board the lamp has been turned by then: its short leg is the one to move')
+  const said = asMarked(then, [first]); assert.equal(said.end, 'short'); assert.deepEqual(said.shown, { end: 'long', hole: 'T+6' }, '"it is not there" asks again for the leg that was marked there')
+  assert.equal(asMarked(null, [first]), null); assert.deepEqual(asMarked(first, []), first)
+})
+
+test('wherever a circuit stands, hidden legs and a lamp the wrong way round come to an end', () => {
+  const rows = ['a', 'b', 'c', 'd', 'e'], other = ['f', 'g', 'h', 'i', 'j']; let seed = 3, n = 0; const pick = k => { seed = seed * 48271 % 2147483647; return seed % k }
+  while (n < 300) {
+    const half = pick(2) ? rows : other, c = [0, 1, 2, 3].map(() => 1 + pick(30)); if (new Set(c).size < 4) continue
+    const [p, q, r] = c, used = new Set(), at = col => { let h; do h = half[pick(5)] + col; while (used.has(h)); used.add(h); return h }, good = { signal: at(p), 'resistor-1': at(p), 'resistor-2': at(q), long: at(q), short: at(r), ground: at(r) }
+    const marks = { ...good, long: good.short, short: good.long, [ENDS[pick(6)]]: null }, kinds = played(marks); n++; assert.equal(kinds.at(-1), 'works', `${JSON.stringify(marks)}: ${kinds.join()}`)
+  }
+})
+
+test('step after step, no part is left stretched further than its legs reach', () => {
+  const on = getBoard('full'), span = (m, a, b) => { const [p, q] = [a, b].map(e => on.byId.get(m[e])); return Math.hypot(p.u - q.u, p.v - q.v) }
+  for (const gap of [2, 9, 14, 19, 25, 31, 40]) for (const lampFirst of [true, false]) {
+    const r = (lampFirst ? 6 : 10) + gap, marks = lampFirst ? { signal: 'a5', long: 'b5', short: 'b6', 'resistor-1': `b${r}`, 'resistor-2': `b${r + 5}`, ground: `a${r + 5}` } : { signal: 'a5', 'resistor-1': 'b5', 'resistor-2': 'b10', long: `c${r}`, short: `c${r + 1}`, ground: `a${r + 1}` }
+    const way = []; let now = marks, v; for (let n = 0; n < 8; n++) { v = verdictOf(now, { boardId: 'full', before: marks }); if (!v.step) break; way.push(`${v.end} ${v.from} to ${v.to}`); now = moved(now, v) }
+    const what = `${lampFirst ? 'lamp' : 'resistor'} first, ${gap} rows apart: ${way.join(', ')}`; assert.equal(v.kind, 'works', what); assert.ok(way.length < 4, what)
+    assert.ok(span(now, 'resistor-1', 'resistor-2') <= 18, `the resistor spans ${span(now, 'resistor-1', 'resistor-2')}; ${what}`); assert.ok(span(now, 'long', 'short') <= 8, `the lamp spans ${span(now, 'long', 'short')}; ${what}`)
+  }
+  // What somebody marked that way is that way: a long way from leg to leg is no fault by itself.
+  const wide = { signal: 'a5', 'resistor-1': 'b5', 'resistor-2': 'b30', long: 'c30', short: 'c31', ground: 'a31' }; assert.equal(verdictOf(wide, { boardId: 'full', before: wide }).kind, 'works')
+})
+
+test('a hidden leg that shares a rail of a long board: is that rail cut? It may sit in the other half', () => {
+  const m = { signal: 'a40', 'resistor-1': 'c40', 'resistor-2': 'c45', long: 'd45', short: 'B-38', ground: null }; assert.equal(railInDoubt(m, 'full'), 'B-')
+  // Nothing to ask where the hidden leg belongs in a row, or on a short board.
+  assert.equal(railInDoubt({ ...m, signal: null, ground: 'B-40' }, 'full'), null); assert.equal(railInDoubt({ signal: 'a10', 'resistor-1': 'c10', 'resistor-2': 'c15', long: 'd15', short: 'B-14', ground: null }, 'half'), null)
+  assert.equal(clipOf(getBoard('split'), verdictOf(m, { boardId: 'split' }).hole), clipOf(getBoard('split'), 'B-38'), 'once it is known to be cut, only the half with the other leg will do')
 })

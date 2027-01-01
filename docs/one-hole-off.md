@@ -83,5 +83,6 @@ https://commons.wikimedia.org/wiki/File:Multimeter_probes_on_breadboard.jpg, wit
 ## Next
 
 1. A test set from a real room: 10 boards, 60 phone photos, faults known.
-2. Five people with a board that does not work: do they find the fault, and how long does it take?
+2. Five people with a board that does not work: do they find the fault, and how long does it take? The page to run it
+   from: [one-hole-off-test.md](one-hole-off-test.md).
 3. Then a second circuit.

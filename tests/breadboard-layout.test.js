@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deskOf, spotOf } from '../src/breadboard/scene/layout.js'
+import { coveredBy, deskOf, spotOf } from '../src/breadboard/scene/layout.js'
 
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
@@ -28,4 +28,12 @@ test('Arduino pins are where the real board has them', () => {
 
 test('the Arduino never overlaps the breadboard', () => {
   for (const boardId of ['mini', 'half', 'full']) { const { board, uno } = deskOf(boardId); assert.ok(uno.back > board.front + 1, boardId) }
+})
+
+test('the picture makes room for the paper: beside it on a wide window or a phone on its side, below it on a phone', () => {
+  const box = (left, top, right, bottom) => ({ left, top, right, bottom })
+  assert.deepEqual(coveredBy(box(0, 0, 1440, 789), box(1044, 20, 1420, 600)), { right: 404, bottom: 0 })
+  assert.deepEqual(coveredBy(box(0, 0, 667, 331), box(351, 0, 667, 331)), { right: 324, bottom: 0 })
+  assert.deepEqual(coveredBy(box(0, 0, 390, 664), box(0, 397, 390, 664)), { right: 0, bottom: 267 })
+  assert.deepEqual(coveredBy(box(0, 0, 390, 664), null), { right: 0, bottom: 0 })
 })

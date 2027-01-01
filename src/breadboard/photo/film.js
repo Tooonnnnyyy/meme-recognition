@@ -3,9 +3,9 @@
 import { getBoard } from '../core/board.js'
 import { clipOf } from '../core/circuit.js'
 
-// Deep enough to look buried, shallow enough to stay under its own holes: drawn at its
-// true depth, a clip seen from the side would seem to belong to the next row.
-export const METAL_DEPTH = 0.45
+// Just under the plastic, so that it stays under its own holes: drawn at its true depth, a
+// clip seen from the side would lie half a row beside them and seem to belong to the next one.
+export const METAL_DEPTH = 0.2
 const HALF = 0.37, OVER = 0.44              // half the width of a clip, and how far it reaches past its last hole
 
 const FILM = [[0, 8, 20, 36], [0.3, 13, 38, 62], [0.6, 46, 102, 142], [1, 206, 234, 250]]
@@ -59,10 +59,11 @@ export function piece(path, from, to) { const a = Math.max(0, from), b = Math.mi
 
 // Where a picture goes in a window: no empty edges, and as large as the part that
 // matters (`keep`, in picture pixels) allows. whole: show all of `keep`, even with edges.
+// keep.hold: 'right' when a window too narrow for all of it should rather lose the left.
 export function fitPicture([w, h], keep, width, height, whole = false) {
   const inside = Math.min(width / keep.w, height / keep.h), scale = whole ? inside : Math.max(width / w, height / h, inside)
-  const put = (size, room, a, b) => (size * scale <= room ? (room - size * scale) / 2 : Math.min(0, Math.max(room - size * scale, room / 2 - (a + b / 2) * scale)))
-  return { scale, x: put(w, width, keep.x, keep.w), y: put(h, height, keep.y, keep.h) }
+  const put = (size, room, a, b, hold) => { const middle = hold && b * scale > room ? a + b - room / scale / 2 : a + b / 2; return size * scale <= room ? (room - size * scale) / 2 : Math.min(0, Math.max(room - size * scale, room / 2 - middle * scale)) }
+  return { scale, x: put(w, width, keep.x, keep.w, keep.hold === 'right'), y: put(h, height, keep.y, keep.h) }
 }
 
 const CLOSEST = 6

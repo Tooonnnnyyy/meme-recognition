@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { storyFor, storyOn } from '../src/breadboard/photo/story.js'
-import { verdictOf } from '../src/breadboard/core/checkup.js'
+import { moved, verdictOf } from '../src/breadboard/core/checkup.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
 import { lessonParts } from '../src/breadboard/core/lesson-parts.js'
 import { diagnose } from '../src/breadboard/core/diagnose.js'
@@ -66,4 +66,32 @@ test('two rails side by side: each name stands on its own side of the two holes'
   const v = verdictOf({ signal: 'a10', 'resistor-1': 'b10', 'resistor-2': 'b14', long: 'c14', short: 'B-12', ground: 'B+12' }), story = storyFor(lens, 'half', v, { nameOf: h => (h[1] === '-' ? 'blue' : h[1] === '+' ? 'red' : h) })
   assert.equal(v.reason, 'other-rail'); const [wrong, right] = ['wrong', 'right'].map(tone => story.names.find(n => n.tone === tone)); assert.deepEqual([wrong.text, right.text].sort(), ['blue', 'red'])
   const pitch = lens.pitch(...lens.place('B-12')); assert.ok(Math.abs(wrong.at[0] - right.at[0]) > 2.5 * pitch, `${wrong.at} ${right.at}`)
+})
+
+test('across the groove: each name has a spot beside its own ring, away from the gap both share', () => {
+  const v = verdictOf({ signal: 'a10', 'resistor-1': 'f10', 'resistor-2': 'f15', long: 'g15', short: 'g16', ground: 'j16' }), story = storyFor(lens, 'half', v); assert.deepEqual([v.from, v.to].map(h => h.slice(1)), ['10', '10']); assert.notEqual(v.from[0] < 'f', v.to[0] < 'f')
+  const [a, b] = story.names, far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), pitch = lens.pitch(...lens.place(v.from)); assert.ok(far(a.spots[0], b.spots[0]) < 1.2 * pitch, 'the best spots of both are in the groove')
+  for (const [n, hole] of [[a, v.from], [b, v.to]]) assert.ok(n.spots.some(p => far(p, lens.hole(hole)) < 1.9 * pitch && Math.abs(p[1] - lens.hole(hole)[1]) < 0.5 * pitch), `${n.text} beside its ring`)
+  assert.ok(far(a.spots[1], b.spots[1]) > 2 * pitch)
+})
+
+test('the strip a leg has to move into is never painted as the wrong one', () => {
+  const ok = { signal: 'a10', 'resistor-1': 'c10', 'resistor-2': 'c15', long: 'd15', short: 'd16', ground: 'a16' }, lastOf = marks => { const v = verdictOf(marks); return { v, last: storyFor(lens, 'half', v).way.at(-1) } }
+  // The current waits in row 16, and that is where the wire to GND belongs.
+  const a = lastOf({ ...ok, ground: 'a17' }); assert.deepEqual([a.v.from, a.v.to.slice(1), a.last.hole.slice(1)], ['a17', '16', '16']); assert.equal(a.last.goal, true)
+  // The current ran into row 14, where the resistor has no business.
+  const b = lastOf({ ...ok, 'resistor-2': 'c14' }); assert.deepEqual([b.v.from, b.v.to.slice(1), b.last.hole.slice(1)], ['c14', '15', '14']); assert.ok(!b.last.goal)
+})
+
+test('a lamp to turn: both legs have a ring and a name', () => {
+  const v = verdictOf({ signal: 'a10', 'resistor-1': 'c10', 'resistor-2': 'c15', long: 'd16', short: 'd15', ground: 'a16' }), { names, rings } = storyFor(lens, 'half', v); assert.deepEqual(names.map(n => n.text).sort(), ['d15', 'd16']); assert.equal(rings.length, 2)
+})
+
+test('the last screen still shows which leg goes where, for every move', () => {
+  let marks = { signal: 'a20', 'resistor-1': 'e26', 'resistor-2': 'f22', long: 'j17', short: 'j14', ground: 'f11' }; const moves = []
+  for (let v = verdictOf(marks); v.kind !== 'works'; v = verdictOf(marks)) { moves.push({ step: v.step, end: v.end, from: v.from, to: v.to }); marks = moved(marks, v) }
+  const story = storyFor(lens, 'half', verdictOf(marks), { moves }); assert.equal(story.lit, true); assert.ok(moves.length > 1)
+  assert.deepEqual(story.rings.map(r => [r.hole, r.tone]), moves.flatMap(m => [[m.from, 'wrong'], [m.to, 'right']])); assert.deepEqual(story.names.map(n => n.text), moves.flatMap(m => [m.from, m.to]))
+  // Nothing was moved: nothing to point at. A lamp that was turned: its two legs.
+  assert.deepEqual(storyFor(lens, 'half', verdictOf(marks)).rings, []); assert.deepEqual(storyFor(lens, 'half', verdictOf(marks), { moves: [{ step: 'turn' }] }).rings.map(r => r.hole).sort(), [marks.long, marks.short].sort())
 })

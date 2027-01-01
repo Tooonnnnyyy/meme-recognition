@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { lesson } from '../src/breadboard/core/lessons.js'
 import { FAULTS, builtWrong } from '../src/breadboard/core/faults.js'
 import { diagnose } from '../src/breadboard/core/diagnose.js'
-import { question, show, storyOf } from '../src/breadboard/core/show.js'
+import { played, question, show, storyOf } from '../src/breadboard/core/show.js'
 
 const first = lesson('first-light'), lights = lesson('traffic-light'), button = lesson('button'), fault = id => FAULTS.find(f => f.id === id)
 const see = (l, parts, state) => { const d = diagnose(l, parts); return { d, view: show({ parts, d, state: state || d.story.state }) } }
@@ -54,4 +54,8 @@ test('the story says where the current stops, or that it never starts', () => {
 test('a lamp straight on the pin is an alarm, not a success', () => {
   const parts = first.parts.map(p => (p.id === 'signal' ? { ...p, ends: ['pin:13', 'a10'] } : p)), { d, view } = see(first, parts, { high: ['13'] }); assert.equal(d.works, false); assert.equal(view.burn, true); assert.equal(view.short, false)
   assert.equal(see(first, first.parts, { high: ['13'] }).view.burn, false)
+})
+
+test('a lamp that nobody switches stays on in the picture; lamps that take turns and a button keep changing', () => {
+  assert.deepEqual(played(first).map(c => c.high), [['13']]); assert.equal(played(lights).length, 3); assert.deepEqual(played(button).map(c => c.pressed), [['button'], []])
 })

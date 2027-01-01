@@ -26,6 +26,9 @@ export function placeName(t, id, found = null) {
   const pin = id.slice(4); return /^\d+$/.test(pin) ? t('breadboard.place.pin', { pin }) : t('breadboard.place.power', { pin })
 }
 
+// Where the current stops, on the practice board.
+export const stopsSay = (t, { key, hole, pin }) => tidy(t(`breadboard.${key}`, { hole: placeName(t, hole), pin }))
+
 // One of the six legs. When nobody can tell the legs of the lamp apart, neither is called long.
 export const legName = (t, end, legsKnown) => t(`breadboard.what.${legsKnown || !['long', 'short'].includes(end) ? end : 'leg'}`)
 export const legTag = (t, end, legsKnown) => t(`breadboard.tag.${legsKnown || !['long', 'short'].includes(end) ? end : 'leg'}`)

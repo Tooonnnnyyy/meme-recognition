@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { coveredBy } from './scene/layout.js'
 import { Stage } from './scene/stage.js'
 import { placeTag } from './words.js'
 import { useT } from '../i18n/react.jsx'
@@ -20,7 +21,7 @@ export function StageView({ boardId = 'half', rails = null, parts, view, fix, xr
           onFrame: s => pinTags(call.current.t, s, tags.current, call.current.fix),
         })
       } catch { setFailed(true); return }
-      const size = () => { const box = canvas.current.parentElement.getBoundingClientRect(), paper = sheet?.current?.getBoundingClientRect(); const wide = box.width > 860; made.setInset(paper ? { right: wide ? box.right - paper.left + 8 : 0, bottom: wide ? 0 : box.bottom - paper.top } : { right: 0, bottom: 0 }); made.resize(box.width, box.height) }
+      const size = () => { const box = canvas.current.parentElement.getBoundingClientRect(); made.setInset(coveredBy(box, sheet?.current?.getBoundingClientRect())); made.resize(box.width, box.height) }
       watch = new ResizeObserver(size); watch.observe(canvas.current.parentElement); if (sheet?.current) watch.observe(sheet.current)
       size(); setReady(true); onReady?.(made)
     })

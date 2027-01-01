@@ -20,6 +20,10 @@ export function show({ parts, d, state, boardId = 'half' }) {
   return { lamps, pressed: on.pressed, flows, nets, short: sim.short, burn: Object.values(sim.lamps).some(l => l.state === 'overloaded') }
 }
 
+// The states the picture goes through. A lamp that nobody switches stays on: going dark
+// now and then would look like one more fault.
+export const played = ({ checks }) => (checks.some(c => c.pressed?.length) ? checks : checks.filter(c => c.lit.length))
+
 // The question a fault asks, in terms of what somebody at the table would notice.
 export function question(lesson, parts, boardId = 'half') {
   const results = lesson.checks.map(c => ({ c, lamps: simulate({ boardId, parts, high: c.high || [], pressed: c.pressed || [] }).lamps }))

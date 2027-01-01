@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { glassHoles, rulerSpots, stepFrom } from '../src/breadboard/photo/pointer.js'
+import { glassHoles, holesOn, rulerSpots, stepFrom } from '../src/breadboard/photo/pointer.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
 
 // A board seen from straight above, 30 pixels from hole to hole, with a1 at (100, 500).
@@ -43,4 +43,8 @@ test('where each side counts from its own left, each side shows its own numbers'
 
 test('rows that lie outside the photo get no number, even when there is room in the window', () => {
   const at = rulerSpots(lens, { columns: 30, top: -2.8, bottom: 13.8, photo: [600, 700] }, ([x, y]) => ({ x, y }), [1100, 700]); assert.deepEqual([...new Set(at.map(s => s.n))], [10])
+})
+
+test('only holes that lie on the photo get a dot', () => {
+  const ids = holesOn({ lens, boardId: 'half' }, [600, 700]); assert.ok(ids.includes('a1') && ids.includes('j17')); assert.ok(!ids.includes('a18') && !ids.includes('j30')); assert.equal(holesOn({ lens, boardId: 'half' }, [1200, 700]).length, 400)
 })

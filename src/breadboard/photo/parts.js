@@ -8,6 +8,7 @@ const Q = 12                                // samples from one hole to the next
 // Neighbours to compare with: some close by, some beyond the widest part.
 const STRIP = [-15, -11, -8, -5, -3, -2, -1, 1, 2, 3, 5, 8, 11, 15], RAIL = [-24, -18, -12, -6, 6, 12, 18, 24]
 const ROWS = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]
+const FADE = 3                              // holes
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 
 // How much every spot of the flattened board looks like a part: 0 to 1.
@@ -85,16 +86,17 @@ function sweep(calm, W, H) {
   }
 }
 
-// RGBA of the photo in which the board is clear, the parts on it are solid, and
-// everything beside the board is a little dimmer.
-export function cutOut(frame, lens, seen, beside = 0.8) {
-  const { calm, W, Hh, u0, v0 } = difference(frame, lens, seen), { data, width: w, height: h } = frame, out = new Uint8ClampedArray(data), back = invert(seen.H), bend = lens.bend
+// RGBA of the photo in which the board is clear and the parts on it are solid. The table
+// beside it steps back; what reaches over the edge fades into that within a few holes.
+export function cutOut(frame, lens, seen, beside = 0.5) {
+  const { calm, W, Hh, u0, v0 } = difference(frame, lens, seen), { data, width: w, height: h } = frame, out = new Uint8ClampedArray(data), back = invert(seen.H), bend = lens.bend, hold = (x, most) => Math.max(0, Math.min(most, x))
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const z = back[6] * x + back[7] * y + back[8], a = (back[0] * x + back[1] * y + back[2]) / z, b = (back[3] * x + back[4] * y + back[5]) / z, q = (y * w + x) * 4
     let alpha = beside
-    if (a > u0 - 0.6 && b > v0 - 0.6 && a < u0 + W / Q + 0.6 && b < v0 + Hh / Q + 0.6) {
-      const [p, r] = bend(a, b), i = (2 * a - p - u0) * Q - 0.5, j = (2 * b - r - v0) * Q - 0.5, m = Math.floor(i), n = Math.floor(j)   // the bend is small: its opposite undoes it
-      if (m >= 0 && n >= 0 && m < W - 1 && n < Hh - 1) { const fx = i - m, fy = j - n, k = n * W + m; alpha = (calm[k] * (1 - fx) + calm[k + 1] * fx) * (1 - fy) + (calm[k + W] * (1 - fx) + calm[k + W + 1] * fx) * fy }
+    if (a > u0 - FADE && b > v0 - FADE && a < u0 + W / Q + FADE && b < v0 + Hh / Q + FADE) {
+      const [p, r] = bend(a, b), I = (2 * a - p - u0) * Q - 0.5, J = (2 * b - r - v0) * Q - 0.5, i = hold(I, W - 1.001), j = hold(J, Hh - 1.001), m = Math.floor(i), n = Math.floor(j), fx = i - m, fy = j - n, k = n * W + m   // the bend is small: its opposite undoes it
+      const part = (calm[k] * (1 - fx) + calm[k + 1] * fx) * (1 - fy) + (calm[k + W] * (1 - fx) + calm[k + W + 1] * fx) * fy, off = Math.hypot(I - i, J - j) / Q
+      alpha = off > 0 ? beside + (1 - beside) * smooth(0.5, 1, part) * (1 - smooth(0, FADE, off)) : part
     }
     out[q + 3] = alpha * 255
   }

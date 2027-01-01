@@ -12,6 +12,7 @@ import { imageFrom } from './photo/image.js'
 import { useT } from '../i18n/react.jsx'
 
 const lens = makeLens(data), stories = { good: frontStory(lens, data, false), bad: frontStory(lens, data, true) }
+const FLAT = 200                     // pixels
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // The second photo is the first one with a small piece replaced, so only one is loaded.
@@ -26,7 +27,8 @@ function Print({ letter, side, kind, images, started, chosen, onChoose, onSettle
   call.current = onSettled
   useEffect(() => {
     const made = view.current = new PhotoView(canvas.current, { lens, boardId: data.boardId, size: data.size, keep: FRONT.keep, calm: calm(), onSettled: () => call.current() })
-    const size = new ResizeObserver(() => { const box = canvas.current.parentElement.getBoundingClientRect(); made.resize(box.width, box.height); setSize(n => n + 1) })
+    // On a very flat piece of a small phone the legs are worth more than a picture that fills it.
+    const size = new ResizeObserver(() => { const box = canvas.current.parentElement.getBoundingClientRect(); made.whole = box.height < FLAT; made.resize(box.width, box.height); setSize(n => n + 1) })
     const wake = () => made.kick(); size.observe(canvas.current.parentElement); document.addEventListener('visibilitychange', wake)
     return () => { size.disconnect(); document.removeEventListener('visibilitychange', wake); made.dispose() }
   }, [])
@@ -42,8 +44,9 @@ function Print({ letter, side, kind, images, started, chosen, onChoose, onSettle
   // A label sits beside its wire, where the wire is `share` of the way down the picture.
   const pin = (el, line, share) => {
     const v = view.current; if (!el || !v?.css) return
-    const spots = line.map(p => v.spot(p)).sort((a, b) => a.y - b.y), y = Math.max(26, v.css[1] * share), k = Math.max(1, spots.findIndex(p => p.y >= y)), a = spots[k - 1], b = spots[k], f = Math.min(1, Math.max(0, (y - a.y) / (b.y - a.y || 1)))
-    el.style.transform = `translate(${Math.round(a.x + (b.x - a.x) * f)}px, ${Math.round(y)}px)`
+    const spots = line.map(p => v.spot(p)).sort((a, b) => a.y - b.y), y = Math.max(26, v.css[1] * share), k = Math.max(1, spots.findIndex(p => p.y >= y)), a = spots[k - 1], b = spots[k], f = Math.min(1, Math.max(0, (y - a.y) / (b.y - a.y || 1))), x = a.x + (b.x - a.x) * f
+    // In a narrow window a wire may be out of the picture, and then its label goes too.
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`; el.style.visibility = x > 0 && x < v.css[0] ? '' : 'hidden'
   }
   const { lines } = data
   return <button type="button" className={`print ${side} ${chosen ? 'chosen' : ''}`} disabled={!images || Boolean(started)} onClick={onChoose} aria-label={t('breadboard.front.pick', { letter })}>

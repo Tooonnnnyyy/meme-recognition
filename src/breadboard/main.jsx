@@ -1,4 +1,4 @@
-import React, { Component, Suspense, lazy, useEffect, useState } from 'react'
+import React, { Component, Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/atkinson-hyperlegible-next/wght.css'
 import './breadboard.css'
@@ -30,9 +30,14 @@ function App() {
   const t = useT(), [at, setAt] = useState(route)
   useEffect(() => { const turn = () => setAt(route()); addEventListener('hashchange', turn); return () => removeEventListener('hashchange', turn) }, [])
   useEffect(() => { document.title = t('breadboard.title') }, [t])
-  const head = <header className="top"><a href="#">{t('breadboard.title')}</a><LangToggle /></header>
-  if (at === 'front') { return <main className="desk"><Front head={head} onOwn={() => go('check')} onMore={() => go('practice')} /></main> }
-  return <main className="desk"><Safe key={at} head={head}><Suspense fallback={null}>{at === 'check' ? <Check head={head} /> : <Puzzle head={head} onOwn={() => go('check')} />}</Suspense></Safe></main>
+  const head = <header className="top"><a href="#">{t('breadboard.title')}</a><LangToggle /></header>, been = useRef(false)
+  // Whoever looks at another page for a moment finds the photo and the marks again.
+  if (at === 'check') { been.current = true }
+  return <main className="desk">
+    {at === 'front' && <Front head={head} onOwn={() => go('check')} onMore={() => go('practice')} />}
+    {at === 'practice' && <Safe head={head}><Suspense fallback={null}><Puzzle head={head} onOwn={() => go('check')} /></Suspense></Safe>}
+    {been.current && <div style={{ display: at === 'check' ? 'contents' : 'none' }}><Safe head={head}><Suspense fallback={null}><Check head={head} shown={at === 'check'} /></Suspense></Safe></div>}
+  </main>
 }
 
 createRoot(document.getElementById('root')).render(<App />)

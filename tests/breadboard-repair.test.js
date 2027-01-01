@@ -114,3 +114,15 @@ test('on a long board no move crosses the middle of a rail: some rails are cut t
   }
   assert.equal(boards, 48)
 })
+
+test('no part is asked to reach further than its legs: then the other end of the gap moves', () => {
+  let far = 0
+  for (const boardId of ['half', 'full']) for (const gap of [1, 2, 5, 9, 14, 19, 25, 40]) {
+    const on = getBoard(boardId), led = 10 + gap; if (led + 1 > on.columns) continue
+    let m = { signal: 'a5', 'resistor-1': 'b5', 'resistor-2': 'b10', long: `c${led}`, short: `c${led + 1}`, ground: `a${led + 1}` }; const { moves } = repairOf(m, { boardId }); for (const move of moves) m = follow(m, move)
+    const span = (a, b) => { const [p, q] = [a, b].map(e => on.byId.get(m[e])); return Math.hypot(p.u - q.u, p.v - q.v) }, what = `${boardId}, ${gap} rows apart: ${moves.map(s => `${s.end} ${s.from} to ${s.to}`).join(', ')}`
+    assert.ok(span('resistor-1', 'resistor-2') <= 18, `the resistor spans ${span('resistor-1', 'resistor-2')} holes; ${what}`); assert.ok(span('long', 'short') <= 8, `the lamp spans ${span('long', 'short')} holes; ${what}`)
+    assert.ok(moves.length < 4, what); if (gap < 14) assert.equal(moves.length, 1, what); else far++
+  }
+  assert.ok(far > 3)
+})

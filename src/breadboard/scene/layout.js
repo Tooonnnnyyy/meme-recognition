@@ -28,3 +28,6 @@ export function spotOf(id, { boardId = 'half', rails = null } = {}) {
   const place = holePlace(id, boardId, rails); if (!place) return null
   return { x: place[0] - (BOARDS[boardId].columns - 1) / 2, y: 0, z: place[1] - LAST_V / 2 }
 }
+
+// How much of the picture the paper with the text covers, at its right or at the bottom.
+export const coveredBy = (box, paper) => (!paper ? { right: 0, bottom: 0 } : paper.left > box.left ? { right: box.right - paper.left + 8, bottom: 0 } : { right: 0, bottom: box.bottom - paper.top })

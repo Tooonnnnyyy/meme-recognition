@@ -1,7 +1,7 @@
 // What the strip of paper beside the photo says: one question, one answer, or one thing to do.
 import React, { useEffect, useRef, useState } from 'react'
 import { BOARDS } from './core/board.js'
-import { ENDS } from './core/checkup.js'
+import { ENDS, alarmOf } from './core/checkup.js'
 import { magnify } from './photo/pointer.js'
 import { assumed, fromTo, holeName, holeTag, legName, legTag, lengthOf, mustBeLong, takenBy, together, whyWrong } from './words.js'
 
@@ -13,6 +13,9 @@ export const Title = ({ title, children }) => <div className="say" aria-live="po
 
 export function None({ t, onNew, onHand }) { return <><Title title={t('breadboard.none.title')}><p>{t('breadboard.none.hint')}</p></Title><div className="actions"><button className="main" onClick={onNew}>{t('breadboard.again')}</button><button onClick={onHand}>{t('breadboard.none.hand')}</button></div></> }
 
+// Another photo was chosen and would not open. The board that is here stays.
+export function Trouble({ t, onNew, onBack }) { return <><Title title={t('breadboard.file.title')}><p>{t('breadboard.file.hint')}</p></Title><div className="actions"><button className="main" onClick={onBack}>{t('breadboard.file.back')}</button><button onClick={onNew}>{t('breadboard.start.pick')}</button></div></> }
+
 // A finger covers what it points at. So it only chooses, and this button confirms.
 function Sure({ t, found, aimed, onSure }) {
   const text = !aimed ? t('breadboard.sure.first') : aimed.hole && found ? t('breadboard.sure', { hole: holeName(t, found, aimed.hole) }) : t('breadboard.sure.point')
@@ -22,14 +25,15 @@ function Sure({ t, found, aimed, onSure }) {
 export function Corners({ t, k, off, board, onBoard, onBack, finger, aimed, onSure }) {
   const last = BOARDS[board].columns, hole = ['a1', 'j1', `j${last}`, `a${last}`][k]
   return <><Title title={t('breadboard.corner.ask', { hole })}><p>{t(off ? 'breadboard.corner.off' : 'breadboard.corner.hint', { hole })}</p></Title>
-    <div className="actions ask" role="group" aria-label={t('breadboard.corner.rows')}>{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t('breadboard.corner.size', { rows: b.columns })}</button>)}<button onClick={onBack}>{t('breadboard.back')}</button></div></>
+    <div className="actions ask" role="group" aria-label={t('breadboard.corner.rows')}>{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<span className="which">{t('breadboard.corner.rows')}</span>{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t('breadboard.corner.size', { rows: b.columns })}</button>)}<button onClick={onBack}>{t('breadboard.back')}</button></div></>
 }
 
 // The finder is not certain: the person compares holes and numbers before marking anything.
-export function Fits({ t, onYes, onNo }) { return <><Title title={t('breadboard.fit.title')}><p>{t('breadboard.fit.hint')}</p></Title><div className="actions"><button className="main" onClick={onYes}>{t('breadboard.fit.yes')}</button><button onClick={onNo}>{t('breadboard.fit.no')}</button></div></> }
+// Neither answer stands out: the page does not know.
+export function Fits({ t, onYes, onNo }) { return <><Title title={t('breadboard.fit.title')}><p>{t('breadboard.fit.hint')}</p></Title><div className="actions"><button onClick={onYes}>{t('breadboard.fit.yes')}</button><button onClick={onNo}>{t('breadboard.fit.no')}</button></div></> }
 
 // The holes are found, the print beside them could not be read: one hole tells the rows and the letters.
-export function Rows({ t, hole, onYes, onNo }) { return <><Title title={t('breadboard.rows.title', { hole })}><p>{t('breadboard.rows.hint')}</p></Title><div className="actions ask"><button className="main" onClick={onYes}>{t('breadboard.rows.yes')}</button><button onClick={onNo}>{t('breadboard.rows.no')}</button><button onClick={onYes}>{t('breadboard.rows.none')}</button></div></> }
+export function Rows({ t, shot, found, hole, onYes, onNo }) { return <><Title title={t('breadboard.rows.title', { hole })}><p>{t('breadboard.rows.hint')}</p></Title><Proof t={t} shot={shot} found={found} hole={hole} tone="#ffc23d" /><div className="actions ask"><button onClick={onYes}>{t('breadboard.rows.yes')}</button><button onClick={onNo}>{t('breadboard.rows.no')}</button><button onClick={onYes}>{t('breadboard.rows.none')}</button></div></> }
 
 // Two legs in one rail, one in each half of a long board: is that one piece of metal or two?
 export function Gap({ t, rail, onCut, onWhole }) { return <><Title title={t('breadboard.gap.title', { rail })}><p>{t('breadboard.gap.hint')}</p></Title><div className="actions"><button onClick={onCut}>{t('breadboard.gap.cut')}</button><button onClick={onWhole}>{t('breadboard.gap.whole')}</button></div></> }
@@ -49,8 +53,8 @@ export function Numbers({ t, number, job, off, missed, finger, aimed, onSure, on
 // robbed: this leg was marked before, in a hole that now belongs to another one.
 export function Ask({ t, found, end, at, legsKnown, full, robbed, missed, finger, aimed, onSure, onHidden, onBack, onUnsure, onDone }) {
   const key = (end === 'long' || end === 'short') && !legsKnown ? `any-${end}` : end, touch = finger || aimed
-  const hint = aimed ? t('breadboard.sure.hint') : missed ? t('breadboard.missed') : robbed ? takenBy(t, found, robbed, legsKnown) : t(`breadboard.end.${key}.hint`)
-  return <><Title title={t(`breadboard.end.${key}`)}><p>{hint}</p></Title>
+  const hint = finger && aimed ? t('breadboard.sure.hint') : missed ? t('breadboard.missed') : robbed ? takenBy(t, found, robbed, legsKnown) : t(`breadboard.end.${key}.hint`)
+  return <><Title title={t(`breadboard.end.${key}`)}><p>{hint}{!touch && end === 'signal' && <> {t('breadboard.end.point')}</>}</p></Title>
     <div className="actions ask">{touch && <Sure t={t} found={found} aimed={aimed} onSure={onSure} />}{full && !touch && <button className="main" onClick={onDone}>{t('breadboard.done')}</button>}
       <button onClick={onHidden}>{t('breadboard.hidden')}</button>{end === 'long' && <button aria-pressed={!legsKnown} onClick={onUnsure}>{t('breadboard.unsure')}</button>}{full && touch && <button onClick={onDone}>{t('breadboard.done')}</button>}{!full && at > 0 && <button onClick={onBack}>{t('breadboard.back')}</button>}</div></>
 }
@@ -78,10 +82,10 @@ function Proof({ t, shot, found, hole, tone }) {
 // unplugged: the person has read that something may burn, and pulled the cable.
 export function Answer({ t, v, shot, found, steps, legsKnown, dark, unplugged, onDark, onTry, onMarks, onThere, onUnplugged, onAgain, onNew }) {
   const photo = <button onClick={onNew}>{t('breadboard.again')}</button>, shared = { t, v, shot, found, legsKnown, photo, onMarks }
-  if (v.alarm && !unplugged) { return <Alarm {...shared} v={{ kind: v.alarm }} onDone={onUnplugged} /> }
+  const danger = !unplugged && alarmOf(v); if (danger) { return <Alarm {...shared} v={{ kind: danger }} onDone={onUnplugged} /> }
   if (v.kind === 'blind' || v.kind === 'lost') { return <><Title title={t(`breadboard.${v.kind}.title`)}><p>{t(`breadboard.${v.kind}.detail`)}</p></Title><div className="actions"><button className="main" onClick={onNew}>{t('breadboard.again')}</button><button onClick={() => onMarks()}>{t('breadboard.marks')}</button></div></> }
   if (v.kind === 'look') { return <Look {...shared} after={steps.length > 0} onThere={onThere} /> }
-  if (v.kind !== 'works') { return v.kind !== v.step && !unplugged ? <Alarm {...shared} onDone={onUnplugged} /> : <Step {...shared} onTry={onTry} /> }
+  if (v.kind !== 'works') { return <Step {...shared} onTry={onTry} /> }
   if (steps.length) { return <Done {...shared} steps={steps} onAgain={onAgain} onNew={onNew} /> }
   if (dark) { return <Dark t={t} photo={photo} /> }
   return <><Title title={t(v.longLeg ? 'breadboard.either.title' : 'breadboard.fine.title')}><p>{v.longLeg ? mustBeLong(t, found, v.longLeg) : t('breadboard.fine.detail')}</p></Title><div className="actions"><button className="main" onClick={onDark}>{t('breadboard.fine.dark')}</button>{photo}</div></>

@@ -175,7 +175,7 @@ export class Stage {
   }
   loop(now) {
     if (!this.running) return
-    this.handle = requestAnimationFrame(this.loop); if (document.hidden || !this.width) return
+    this.handle = requestAnimationFrame(this.loop); if (document.hidden || !this.width || !this.board) return
     const dt = Math.min(0.05, (now - (this.last || now)) / 1000); this.last = now; this.time += dt
     // A slow computer gets fewer pixels instead of a jerky picture.
     this.lag = (this.lag ?? dt) * 0.97 + dt * 0.03; if (this.time > 2.5 && this.lag > 0.03 && this.slow < 2) { this.slow++; this.time = 0; this.resize(this.width, this.height, true) }

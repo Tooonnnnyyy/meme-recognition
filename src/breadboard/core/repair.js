@@ -17,19 +17,24 @@ const OTHER = { 'resistor-1': 'resistor-2', 'resistor-2': 'resistor-1', long: 's
 const typeOf = end => (end === 'long' || end === 'short' ? 'led' : OTHER[end] ? 'resistor' : 'wire')
 const swapped = marks => ({ ...marks, long: marks.short, short: marks.long })
 const AWAY = 3                       // how many rows to the side a fresh strip may lie
+const REACH = { resistor: 18, led: 8 }   // how many holes apart its two legs can go in
+const FEW = 4                        // so many moves are worth a longer search
 
-// The strips two legs could meet in, and which of them would have to move there.
-function meetings(board, at, [p, q], taken) {
-  const a = clipOf(board, at[p]), b = clipOf(board, at[q]), seen = [p, q].filter(e => at[e]), out = []
+// The strips two legs could meet in, and which of them would have to move there. A fresh strip
+// lies near one of theirs; wide: or near that of any other leg.
+function meetings(board, at, [p, q], taken, wide) {
+  const a = clipOf(board, at[p]), b = clipOf(board, at[q]), seen = [p, q].filter(e => at[e]), out = [], fresh = new Set()
   if (a) out.push({ net: a, move: b && b !== a ? [q] : [] })
   if (b && b !== a) out.push({ net: b, move: a ? [p] : [] })
   if (!a && !b) out.push({ net: null, move: [] })  // both hidden: they may well meet, somewhere
-  for (const net of [a, b]) { const m = /^(top|bottom):(\d+)$/.exec(net || ''); if (m) for (let d = -AWAY; d <= AWAY; d++) { const c = +m[2] + d, fresh = `${m[1]}:${c}`; if (c > 0 && c <= board.columns && !taken.has(fresh)) out.push({ net: fresh, move: seen }) } }
+  for (const net of wide ? taken : [a, b]) { const m = /^(top|bottom):(\d+)$/.exec(net || ''); if (m) for (let d = -AWAY; d <= AWAY; d++) { const c = +m[2] + d, next = `${m[1]}:${c}`; if (c > 0 && c <= board.columns && !taken.has(next) && !fresh.has(next)) { fresh.add(next); out.push({ net: next, move: seen }) } } }
   return out
 }
 
 // The nearest free hole for every leg that moves, and how much bending and carrying that is.
-function carry(board, at, moves) {
+// torn: how many parts would have to reach further than their legs do. Only parts that are
+// moved, now or in an earlier step (out): the others stand where somebody has seen them.
+function carry(board, at, moves, out) {
   const used = new Set(Object.values(at).filter(Boolean)), now = { ...at }; let effort = 0
   // Some long boards have their rails cut in the middle: two legs that meet in one stay in one half of it.
   const half = h => h.index <= board.railGroups * 5 / 2, across = (h, me) => h.kind === 'rail' && board.columns >= 60 && Object.entries(now).some(([e, id]) => e !== me && id && board.byId.get(id).rail === h.rail && half(board.byId.get(id)) !== half(h))
@@ -42,7 +47,8 @@ function carry(board, at, moves) {
     if (!best) return null
     used.add(best.id); now[end] = best.id; effort += least + STIFF[type]
   }
-  return { now, effort }
+  const torn = [['resistor-1', 'resistor-2'], ['long', 'short']].filter(([p, q]) => (out.has(typeOf(p)) || moves.some(([e]) => e === p || e === q)) && now[p] && now[q] && far(board.byId.get(now[p]), board.byId.get(now[q])) > REACH[typeOf(p)]).length
+  return { now, effort, torn }
 }
 
 // Nobody should burn a lamp on the way to the answer.
@@ -82,16 +88,21 @@ function flowOf(board, seat, way, blocked, legsKnown) {
 
 // marks: a hole per leg, null for one that nobody can see. Such a leg counts as right; `look`
 // says which strip it has to be in. Null when two hidden legs should meet: nothing to go by.
-export function repairOf(marks, { boardId = 'half', legsKnown = true } = {}) {
-  const board = getBoard(boardId); let best = null
-  for (const turned of [false, true]) {
+// before: the marks as they were before the first step was played.
+export function repairOf(marks, { boardId = 'half', legsKnown = true, before = marks } = {}) {
+  const board = getBoard(boardId), out = new Set(Object.keys(marks).filter(e => before[e] && marks[e] !== before[e]).map(typeOf)); let best = null
+  // First with strips close by. Only when that takes many moves, or a part would be torn, look further away for a shorter way;
+  // also when a part is halfway to a new place.
+  for (const wide of [false, true]) for (const turned of [false, true]) {
+    if (wide && best && best.count < (out.size ? 2 : FEW)) break
     const at = turned ? swapped(marks) : marks, taken = new Set(Object.values(at).map(h => clipOf(board, h))), turns = turned && legsKnown ? 1 : 0
     for (const way of WAYS) {
-      const [one, two, three] = way.map(pair => meetings(board, at, pair, taken))
+      const [one, two, three] = way.map(pair => meetings(board, at, pair, taken, wide))
       for (const a of one) for (const b of two) for (const c of three) {
         if (new Set([a.net ?? 1, b.net ?? 2, c.net ?? 3]).size < 3) continue
-        const count = a.move.length + b.move.length + c.move.length + turns; if (best && count > best.count) continue
-        const moves = [a, b, c].flatMap(s => s.move.map(end => [end, s.net])), done = carry(board, at, moves); if (!done) continue
+        const few = a.move.length + b.move.length + c.move.length + turns; if ((best && few > best.count) || (wide && few >= FEW)) continue
+        const moves = [a, b, c].flatMap(s => s.move.map(end => [end, s.net])), done = carry(board, at, moves, out); if (!done) continue
+        const count = few + done.torn * 10; if (best && count > best.count) continue       // rather move more legs than tear one off
         const effort = done.effort + turns * 0.5; if (!best || count < best.count || effort < best.effort - 1e-9) best = { count, effort, turned, turns, way, nets: [a.net, b.net, c.net], at, moves, now: done.now }
       }
     }

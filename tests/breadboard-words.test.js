@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { translator } from '../src/i18n/index.js'
-import { assumed, fromTo, holeName, holeTag, lengthOf, mustBeLong, takenBy, together } from '../src/breadboard/words.js'
+import { assumed, fromTo, holeName, holeTag, lengthOf, mustBeLong, placeName, stopsSay, takenBy, together, whyWrong } from '../src/breadboard/words.js'
 
 test('sentences follow each other with a space in English and without one in Chinese', () => {
   assert.equal(together({ lang: 'en' }, 'One.', false, 'Two.'), 'One. Two.'); assert.equal(together({ lang: 'zh' }, '一。', null, '二。'), '一。二。'); assert.equal(together({ lang: 'en' }, 'One.', undefined), 'One.')
@@ -15,13 +15,13 @@ test('a hole goes by what is printed on the board; a rail by its colour and its 
 })
 
 test('what to move where reads well in both languages, also between two rails', () => {
-  assert.equal(fromTo(zh, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, true), '把灯的短脚从 c14 挪到 c15。'); assert.equal(fromTo(zh, 'shift', found, { end: 'ground', from: 'T-3', to: 'B-3' }, true), '把回 GND 的线从 j 旁边的蓝线挪到 a 旁边的蓝线。')
+  assert.equal(fromTo(zh, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, true), '把灯的短脚从 c14 挪到 c15。'); assert.equal(fromTo(zh, 'shift', found, { end: 'ground', from: 'T-3', to: 'B-3' }, true), '把接 GND 的线从 j 旁边的蓝线挪到 a 旁边的蓝线。')
   assert.equal(fromTo(en, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, false), 'Move this leg of the LED from c14 to c15.')
 })
 
 test('a move along a rail that is cut in the middle says which piece is meant', () => {
   const cut = { boardId: 'split', columns: 63 }, move = { end: 'ground', from: 'T-30', to: 'T-25' }
-  assert.equal(fromTo(zh, 'shift', cut, move, true), '把回 GND 的线挪到 j 旁边的蓝线的另外半段。'); assert.equal(fromTo(en, 'shift', cut, move, true), 'Move the wire to GND to the other half of the blue rail beside j.')
+  assert.equal(fromTo(zh, 'shift', cut, move, true), '把接 GND 的线挪到 j 旁边的蓝线的另外半段。'); assert.equal(fromTo(en, 'shift', cut, move, true), 'Move the GND wire to the other half of the blue rail beside j.')
 })
 
 test('the length of a heading counts Chinese characters as twice as wide as Latin ones', () => {
@@ -29,7 +29,17 @@ test('the length of a heading counts Chinese characters as twice as wide as Lati
 })
 
 test('sentences about a place on a rail have their spaces in the right spots', () => {
-  assert.equal(assumed(zh, found, { end: 'ground', hole: 'B-12' }, true), '回 GND 的线您没看见，这里先当它插在 a 旁边的蓝线上。'); assert.equal(assumed(zh, found, { end: 'long', hole: 'f27' }, true), '灯的长脚您没看见，这里先当它插在 f27 这一排。')
+  assert.equal(assumed(zh, found, { end: 'ground', hole: 'B-12' }, true), '您看不见接 GND 的线，这里先假设它插在 a 旁边的蓝线上。'); assert.equal(assumed(zh, found, { end: 'long', hole: 'f27' }, true), '您看不见灯的长脚，这里先假设它插在 f27 这一排。')
   assert.match(mustBeLong(zh, found, 'B-12'), /^插在 a 旁边的蓝线的，必须是灯的长脚。/); assert.match(mustBeLong(zh, found, 'f27'), /^插在 f27 的，/); assert.match(mustBeLong(en, found, 'f27'), /^The leg in f27 has to be the long one\./)
   assert.equal(takenBy(zh, found, { hole: 'B-12', by: 'short' }, true), 'a 旁边的蓝线刚刚标成了灯的短脚，所以这只脚要重新标。'); assert.match(takenBy(en, found, { hole: 'f27', by: 'long' }, true), /^f27 is now marked as the long leg/)
+})
+
+test('the practice page names a rail as the other page does, not by our own number for it', () => {
+  const at = hole => ({ key: 'stops.at', hole }); assert.equal(stopsSay(zh, at('B-5')), '电流走到 a 旁边的蓝线就断了。'); assert.equal(stopsSay(en, at('T+12')), 'The current gets to the red rail beside j and stops.')
+  assert.equal(stopsSay(zh, at('a12')), '电流走到 a12 就断了。'); assert.equal(stopsSay(zh, { key: 'stops.start', pin: '13' }), '13 号引脚通电了，可是没有线插在上面。')
+})
+
+test('pins read well inside a sentence in both languages', () => {
+  const wire = [{ id: 'w', type: 'wire', ends: ['pin:GND', 'a12'] }], fix = { part: 'w', reason: 'wrong-pin', from: 'pin:GND', to: 'pin:13' }
+  assert.equal(whyWrong(zh, fix, wire), '代码控制的是 13 号引脚，这根线插在 GND 引脚。'); assert.equal(whyWrong(en, fix, wire), 'The code switches pin 13. This wire sits in GND.'); assert.equal(zh('breadboard.works.round', { start: placeName(zh, 'pin:13') }), '电流从 13 号引脚出发，穿过每个零件，回到 GND。')
 })

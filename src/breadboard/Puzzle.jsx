@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { applyFix, diagnose } from './core/diagnose.js'
 import { FAULTS, builtWrong, newFault } from './core/faults.js'
 import { lesson } from './core/lessons.js'
-import { question, show, storyOf } from './core/show.js'
+import { played, question, show, storyOf } from './core/show.js'
 import { StageView } from './StageView.jsx'
-import { partName, placeName, placeTag, whyWrong } from './words.js'
+import { partName, placeName, placeTag, stopsSay, whyWrong } from './words.js'
 import { useT } from '../i18n/react.jsx'
 
 const KEY = 'one-hole-off'
@@ -31,7 +31,7 @@ export function Puzzle({ head, onOwn }) {
   const [parts, setParts] = useState(() => builtWrong(fault)), [xray, setXray] = useState(false), [told, setTold] = useState(false), [pressed, setPressed] = useState(false), [touched, setTouched] = useState(false)
   const d = useMemo(() => diagnose(plan, parts), [plan, parts]), first = useMemo(() => diagnose(plan, builtWrong(fault)), [plan, fault])
   const hasButton = parts.some(p => p.type === 'button'), frozen = (xray && !d.works) || (hasButton && touched)
-  const check = useProgram(plan.checks, xray, frozen)
+  const turns = useMemo(() => played(plan), [plan]), check = useProgram(turns, xray, frozen)
   const state = xray && !d.works ? d.broken[0]?.state || d.story.state : hasButton && touched ? { high: [], pressed: pressed ? ['button'] : [] } : { high: check.high || [], pressed: check.pressed || [] }
   const view = useMemo(() => show({ parts, d, state }), [parts, d, state])
 
@@ -39,6 +39,9 @@ export function Puzzle({ head, onOwn }) {
   const [focus, setFocus] = useState(null)
   useEffect(() => { if (!d.works || saved.next > n) return; const s = { next: n + 1, solved: saved.solved + 1 }; setSaved(s); save(s); setFocus('') }, [d.works])
   useEffect(() => { const key = e => { if (e.key.toLowerCase() === 'x' && !e.metaKey && !e.ctrlKey && !e.altKey && !/input|select|textarea/i.test(e.target.tagName)) setXray(v => !v) }; addEventListener('keydown', key); return () => removeEventListener('keydown', key) }, [])
+
+  // On a phone the sheet scrolls: every new answer starts at its top.
+  useEffect(() => { sheet.current.scrollTop = 0 }, [xray, told, d.works, n])
 
   const move = (id, end, to) => setParts(list => list.map(p => (p.id === id ? { ...p, ends: p.ends.map((e, k) => (k === end ? to : e)) } : p)))
   const press = id => { if (parts.find(p => p.id === id)?.type !== 'button') return; setTouched(true); setPressed(v => !v) }
@@ -53,11 +56,11 @@ export function Puzzle({ head, onOwn }) {
       <Say t={t} d={d} parts={parts} first={first} wrong={builtWrong(fault)} asked={asked} short={view.short} burn={view.burn} xray={xray} told={told} hasButton={hasButton} />
       <div className="actions">
         <Next t={t} d={d} xray={xray} told={told} onXray={() => setXray(true)} onTell={tell} onFix={() => setParts(applyFix(parts, d.fix))} onNext={() => begin(n + 1, xray)} />
+        {xray && <button onClick={() => setXray(false)}>{t('breadboard.xray.off')}</button>}
         <button onClick={onOwn}>{t('breadboard.own')}</button>
       </div>
       {!d.works && !told && <p className="aside">{t('breadboard.ask.try')}</p>}
     </section>
-    {xray && <button className="lamp-switch" onClick={() => setXray(false)}>{t('breadboard.xray.off')}</button>}
   </>
 }
 
@@ -86,7 +89,7 @@ function Way({ t, d, parts, last = null }) {
 
 function Stops({ t, d, parts }) {
   const s = storyOf(d)
-  return <><h1>{t(`breadboard.${s.key}`, { hole: s.hole, pin: s.pin })}</h1><p>{t('breadboard.stops.hint')}</p><Way t={t} d={d} parts={parts} /></>
+  return <><h1>{stopsSay(t, s)}</h1><p>{t('breadboard.stops.hint')}</p><Way t={t} d={d} parts={parts} /></>
 }
 
 function Answer({ t, d, parts }) {
