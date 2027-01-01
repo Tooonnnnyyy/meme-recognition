@@ -66,14 +66,14 @@ function clipPlaces(boardId, rails) {
   return out
 }
 
-export function makeBoard({ boardId = 'half', rails = null, plain = false }) {
+export function makeBoard({ boardId = 'half', rails = null }) {
   const group = new THREE.Group(), { board } = deskOf(boardId, rails), depth = board.front - board.back
   const keepRight = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0), keepLeft = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0)
   const solid = new THREE.Group(), glass = new THREE.Group(), metal = new THREE.Group(); group.add(solid, glass, metal)
   const groove = 0.44, blocks = [[board.back, -groove], [groove, board.front]]
   // Plastic, in front of the sweep line.
   const ivory = new THREE.MeshStandardMaterial({ color: '#efede4', roughness: 0.58, clippingPlanes: [keepRight] })
-  const face = plain ? null : new THREE.MeshStandardMaterial({ map: paint(boardId, rails, 'colour'), normalMap: paint(boardId, rails, 'bump'), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.55, clippingPlanes: [keepRight] })
+  const face = new THREE.MeshStandardMaterial({ map: paint(boardId, rails, 'colour'), normalMap: paint(boardId, rails, 'bump'), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.55, clippingPlanes: [keepRight] })
   // Plastic turned to glass, behind it.
   const pane = new THREE.MeshBasicMaterial({ color: '#7fc0ff', transparent: true, opacity: 0.07, depthWrite: false, clippingPlanes: [keepLeft], side: THREE.DoubleSide })
   const film = new THREE.MeshBasicMaterial({ map: paint(boardId, rails, 'film'), transparent: true, depthWrite: false, clippingPlanes: [keepLeft] })
@@ -82,10 +82,10 @@ export function makeBoard({ boardId = 'half', rails = null, plain = false }) {
     const box = new THREE.BoxGeometry(board.half * 2, BOARD_HEIGHT, z1 - z0); box.translate(0, -BOARD_HEIGHT / 2, (z0 + z1) / 2)
     const top = new THREE.PlaneGeometry(board.half * 2, z1 - z0); top.rotateX(-Math.PI / 2); top.translate(0, 0.004, (z0 + z1) / 2)
     const uv = top.attributes.uv, pos = top.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) / (board.half * 2) + 0.5, 1 - (pos.getZ(i) - board.back) / depth)
-    if (!plain) { const b = new THREE.Mesh(box, ivory), t = new THREE.Mesh(top, face); b.castShadow = b.receiveShadow = t.receiveShadow = true; solid.add(b, t) }
+    const b = new THREE.Mesh(box, ivory), t = new THREE.Mesh(top, face); b.castShadow = b.receiveShadow = t.receiveShadow = true; solid.add(b, t)
     glass.add(new THREE.Mesh(box, pane), new THREE.Mesh(top, film), new THREE.LineSegments(new THREE.EdgesGeometry(box), rim))
   }
-  if (!plain) { const floor = new THREE.Mesh(new THREE.BoxGeometry(board.half * 2, BOARD_HEIGHT - 1.2, groove * 2), ivory); floor.position.y = -(BOARD_HEIGHT + 1.2) / 2; floor.receiveShadow = true; solid.add(floor) }
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(board.half * 2, BOARD_HEIGHT - 1.2, groove * 2), ivory); floor.position.y = -(BOARD_HEIGHT + 1.2) / 2; floor.receiveShadow = true; solid.add(floor)
   // Clips.
   const places = clipPlaces(boardId, rails), all = [...places.values()].flat(), strips = all.filter(p => !p.rail), along = all.filter(p => p.rail)
   const nickel = new THREE.MeshStandardMaterial({ color: '#8fa9bf', metalness: 0.8, roughness: 0.4, emissive: '#3c78ad', emissiveIntensity: 0.16, clippingPlanes: [keepLeft] }), spine = new THREE.MeshBasicMaterial({ color: '#9fcdf2', clippingPlanes: [keepLeft] })
@@ -97,16 +97,10 @@ export function makeBoard({ boardId = 'half', rails = null, plain = false }) {
   const sweep = s => {
     const x = -board.half - 0.6 + s * (board.half * 2 + 1.2)
     keepRight.constant = -x; keepLeft.constant = x
-    group.userData.local = x
     solid.visible = s < 1; glass.visible = metal.visible = s > 0; line.visible = s > 0 && s < 1; line.position.x = x
-  }
-  // Clipping planes live in world space: follow the group when it is held in a hand.
-  const follow = () => {
-    const m = group.matrixWorld, n = new THREE.Vector3(1, 0, 0).transformDirection(m), p = new THREE.Vector3(group.userData.local || 0, 0, 0).applyMatrix4(m)
-    keepRight.setFromNormalAndCoplanarPoint(n, p); keepLeft.setFromNormalAndCoplanarPoint(n.clone().negate(), p)
   }
   sweep(0)
   const glow = (net, color) => { const out = new THREE.Group(); for (const p of places.get(net) || []) { for (const [geometry, opacity] of [[p.rail ? BAR_ALONG : BAR, 0.95], [p.rail ? ALONG : STRIP, 0.5]]) { const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); m.position.set(p.x, 0, p.z); m.scale.set(1.04, 1, 1.01); m.renderOrder = 3; out.add(m) } } return out }
   const dispose = () => group.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); for (const m of [o.material].flat().filter(Boolean)) { m.map?.dispose(); m.normalMap?.dispose(); m.dispose() } })
-  return { group, sweep, follow, glow, places, dispose, size: board }
+  return { group, sweep, glow, places, dispose, size: board }
 }

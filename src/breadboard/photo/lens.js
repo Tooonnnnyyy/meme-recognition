@@ -16,7 +16,7 @@ export function makeLens({ H, columns, boardId, rails, width, height, place, war
   const pitch = (u, v) => { const o = at(u, v), a = at(u + 0.5, v), b = at(u, v + 0.5); return 2 * Math.sqrt(Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))) }
   // How far a place is from the camera, for drawing far things first.
   const away = (u, v) => P[8] * (u - half) + P[10] * (v - LAST_V / 2) + P[11]
-  return { at, hole, pitch, away, columns, place: id => holePlace(id, boardId, rails) }
+  return { at, hole, pitch, away, columns, bend, place: id => holePlace(id, boardId, rails) }
 }
 
 // The part of a w x h picture on the column-1 side of the line across column u.

@@ -1,12 +1,10 @@
 // The desk: cutting mat, Arduino, breadboard and parts, with an X-ray that sweeps
-// across and lets the current be seen. The same scene can be laid over a camera
-// picture, so that the real board in someone's hand turns to glass.
+// across and lets the current be seen.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { getBoard } from '../core/board.js'
 import { makeBoard } from './board.js'
-import { clipMatrix, eyeOf, viewOf } from './eye.js'
 import { BOARD_HEIGHT, deskOf, spotOf, UNO } from './layout.js'
 import { makePart, makeUno } from './parts.js'
 
@@ -26,18 +24,17 @@ function matTexture() {
 
 export class Stage {
   constructor(canvas, { onMove = () => {}, onPick = () => {}, onFrame = () => {}, calm = false } = {}) {
-    Object.assign(this, { calm, canvas, onMove, onPick, onFrame, xray: 0, goal: 0, mode: 'desk', inset: { right: 0, bottom: 0 }, parts: [], models: new Map(), time: 0, slow: 0 })
+    Object.assign(this, { calm, canvas, onMove, onPick, onFrame, xray: 0, goal: 0, inset: { right: 0, bottom: 0 }, parts: [], models: new Map(), time: 0, slow: 0 })
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1; r.localClippingEnabled = true
     this.scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(r); this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture; pm.dispose()
     this.camera = new THREE.PerspectiveCamera(28, 1, 1, 600)
-    this.eye = new THREE.Camera(); this.eye.matrixAutoUpdate = false
     this.controls = new OrbitControls(this.camera, canvas); Object.assign(this.controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, minPolarAngle: 0.02, maxPolarAngle: 1.32, rotateSpeed: 0.7 })
     this.key = new THREE.DirectionalLight('#fff3df', 2.3); this.key.position.set(-26, 46, 10); this.key.castShadow = true; this.key.shadow.mapSize.set(2048, 2048); this.key.shadow.radius = 5; this.key.shadow.bias = -0.0006; this.key.shadow.normalBias = 0.04
     Object.assign(this.key.shadow.camera, { left: -48, right: 48, top: 40, bottom: -46, near: 5, far: 130 })
     this.scene.add(this.key, this.key.target)
     this.mat = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.86 })); this.mat.material.map.repeat.set(400 / 39.4, 400 / 39.4); this.mat.position.y = -BOARD_HEIGHT - 0.02; this.mat.receiveShadow = true; this.scene.add(this.mat)
-    this.desk = new THREE.Group(); this.held = new THREE.Group(); this.scene.add(this.desk, this.held)
+    this.desk = new THREE.Group(); this.scene.add(this.desk)
     this.beads = new THREE.InstancedMesh(new THREE.SphereGeometry(0.34, 14, 10), new THREE.MeshBasicMaterial({ color: AMBER }), BEADS); this.beads.count = 0; this.beads.frustumCulled = false; this.scene.add(this.beads)
     this.marks = new THREE.Group(); this.hot = new THREE.Group(); this.scene.add(this.marks, this.hot)
     this.hover = this.ring('#ffffff', 0.62); this.hover.visible = false; this.scene.add(this.hover)
@@ -52,9 +49,8 @@ export class Stage {
   setBoard(boardId, rails = null) {
     const key = JSON.stringify([boardId, rails]); if (key === this.boardKey) return
     this.boardKey = key; this.boardId = boardId; this.rails = rails
-    for (const b of [this.board, this.ghost]) { if (b) { b.group.removeFromParent(); b.dispose() } }
+    if (this.board) { this.board.group.removeFromParent(); this.board.dispose() }
     this.board = makeBoard({ boardId, rails }); this.desk.add(this.board.group); this.board.sweep(ease(this.xray))
-    this.ghost = makeBoard({ boardId, rails, plain: true }); this.held.add(this.ghost.group)
     this.uno?.removeFromParent(); const { uno } = deskOf(boardId, rails); this.uno = makeUno(uno.left, uno.back); this.desk.add(this.uno)
     this.spots = [...getBoard(boardId).holes.map(h => h.id), ...Object.keys(UNO.pins).map(p => `pin:${p}`)].map(id => ({ id, at: this.spot(id) }))
     this.models.forEach(m => m.group.removeFromParent()); this.models.clear(); this.setParts(this.parts); this.frameDesk()
@@ -132,21 +128,12 @@ export class Stage {
     if (p) { const away = this.camera.position.clone().sub(this.controls.target).normalize(), far = this.controls.minDistance * 2.15; to = { at: p.clone().setY(0.5), eye: p.clone().setY(0.5).addScaledVector(away, far) } } else { this.touched = false; this.frameDesk(); to = { at: this.controls.target.clone(), eye: this.camera.position.clone() }; this.controls.target.copy(from.at); this.camera.position.copy(from.eye) }
     this.glide = { from, to, t: 0 }; if (p) this.touched = true
   }
-  // Show the scene through the camera that sees the real board.
-  setPicture(seen, width, height, rect) {
-    this.mode = 'picture'; const { columns, H } = seen, P = eyeOf(H, columns, width, height), view = viewOf(H, columns, width, height)
-    this.eye.matrixWorldInverse.fromArray(view); this.eye.matrixWorld.copy(this.eye.matrixWorldInverse).invert(); this.eye.projectionMatrix.fromArray(clipMatrix(P, view, rect, this.width, this.height)); this.eye.projectionMatrixInverse.copy(this.eye.projectionMatrix).invert()
-    this.eye.matrixWorldAutoUpdate = false; this.visible = true
-  }
-  setDesk() { this.mode = 'desk' }
-  hideOverlay() { this.visible = false }
 
   project(id, lift = 0) {
     const p = this.spot(id); if (!p) return null
-    p.y += lift; p.applyMatrix4(this.view.matrixWorldInverse).applyMatrix4(this.view.projectionMatrix)
+    p.y += lift; p.project(this.camera)
     return { x: (p.x + 1) / 2 * this.width, y: (1 - p.y) / 2 * this.height, seen: p.z < 1 }
   }
-  get view() { return this.mode === 'desk' ? this.camera : this.eye }
 
   // ---- moving a leg ----
 
@@ -168,9 +155,8 @@ export class Stage {
       return best && best.d < 46 ? best.id : null
     }
     this.on = {
-      pointerdown: e => { if (this.mode !== 'desk' || e.button) return; this.glide = null; const hit = grab(...where(e)); if (!hit || hit.type === 'button') { this.touched = true; if (hit) this.onPick(hit.part); return } e.stopImmediatePropagation(); e.preventDefault(); this.drag = hit; this.controls.enabled = false; c.setPointerCapture(e.pointerId); c.style.cursor = 'grabbing' },
+      pointerdown: e => { if (e.button) return; this.glide = null; const hit = grab(...where(e)); if (!hit || hit.type === 'button') { this.touched = true; if (hit) this.onPick(hit.part); return } e.stopImmediatePropagation(); e.preventDefault(); this.drag = hit; this.controls.enabled = false; c.setPointerCapture(e.pointerId); c.style.cursor = 'grabbing' },
       pointermove: e => {
-        if (this.mode !== 'desk') return
         const [x, y] = where(e)
         if (!this.drag) { const hit = e.buttons ? null : grab(x, y); this.show(hit?.id); c.style.cursor = hit ? (hit.type === 'button' ? 'pointer' : 'grab') : ''; return }
         const id = nearest(x, y, this.drag); if (id && id !== this.drag.id) { this.drag.id = id; this.show(id); this.onMove(this.drag.part, this.drag.end, id, false) }
@@ -186,7 +172,6 @@ export class Stage {
   mood() {
     const k = ease(this.xray), s = this.scene; this.board?.sweep(k)
     this.key.intensity = 2.3 - 1.75 * k; s.environmentIntensity = 0.5 - 0.22 * k; this.mat.material.color.copy(LIT.mat).lerp(DARK.mat, k)
-    this.ghost?.sweep(1)
   }
   loop(now) {
     if (!this.running) return
@@ -195,18 +180,16 @@ export class Stage {
     // A slow computer gets fewer pixels instead of a jerky picture.
     this.lag = (this.lag ?? dt) * 0.97 + dt * 0.03; if (this.time > 2.5 && this.lag > 0.03 && this.slow < 2) { this.slow++; this.time = 0; this.resize(this.width, this.height, true) }
     if (this.xray !== this.goal) { this.xray = this.goal > this.xray ? Math.min(1, this.xray + dt / 1.15) : Math.max(0, this.xray - dt / 0.7); this.mood() } else if (!this.settled) { this.mood(); this.settled = true }
-    const picture = this.mode === 'picture'
-    this.desk.visible = this.mat.visible = !picture; this.held.visible = picture && this.visible; this.scene.background = null
-    this.hot.visible = picture ? this.visible : this.xray > 0.97; this.marks.visible = picture ? this.visible : Boolean(this.fix)
+    this.hot.visible = this.xray > 0.97; this.marks.visible = Boolean(this.fix)
     for (const m of this.marks.children) {
       if (m.userData.beat) m.scale.setScalar(1 + 0.16 * Math.sin(this.time * 5))
       if (m.userData.look) { const { a, b, look } = m.userData, t = this.calm ? 1 : (this.time % 2.1) / 2.1, k = ease(Math.min(1, Math.max(0, (t - 0.12) / 0.45))); m.position.lerpVectors(a, b, k).setY(a.y + (b.y - a.y) * k + Math.sin(k * Math.PI) * (2.2 + a.distanceTo(b) * 0.18)); look.opacity = 0.8 * Math.min(1, t / 0.12, this.calm ? 1 : (1 - t) / 0.12) }
     }
-    this.flow(picture ? this.visible : this.xray > 0.97)
+    this.flow(this.xray > 0.97)
     if (this.glide) { const g = this.glide; g.t = Math.min(1, g.t + dt / 0.9); const k = ease(g.t); this.controls.target.lerpVectors(g.from.at, g.to.at, k); this.camera.position.lerpVectors(g.from.eye, g.to.eye, k); if (g.t === 1) this.glide = null }
-    if (!picture) { this.controls.update(); this.camera.updateMatrixWorld() }
+    this.controls.update(); this.camera.updateMatrixWorld()
     this.renderer.setClearColor(0x000000, 0)
-    this.renderer.render(this.scene, this.view)
+    this.renderer.render(this.scene, this.camera)
     this.onFrame(this)
   }
   flow(on) {
@@ -224,6 +207,6 @@ export class Stage {
   dispose() {
     this.running = false; cancelAnimationFrame(this.handle); const c = this.canvas
     c.removeEventListener('pointerdown', this.on.pointerdown, { capture: true }); c.removeEventListener('pointermove', this.on.pointermove); c.removeEventListener('pointerup', this.on.pointerup); c.removeEventListener('pointercancel', this.on.pointerup)
-    this.controls.dispose(); this.board?.dispose(); this.ghost?.dispose(); this.renderer.dispose()
+    this.controls.dispose(); this.board?.dispose(); this.renderer.dispose()
   }
 }

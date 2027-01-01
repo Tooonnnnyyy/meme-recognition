@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { clipMatrix, eyeOf, viewOf } from '../src/breadboard/scene/eye.js'
+import { eyeOf } from '../src/breadboard/scene/eye.js'
 import { apply } from '../src/breadboard/vision/homography.js'
 
 // A made-up camera looking at a half-size board: turned, tilted, 40 holes away.
@@ -28,17 +28,4 @@ test('what lies inside the board or stands on it shifts as it does for a real ca
     const { H, see } = setup(tilt, turn), P = eyeOf(H, C, W, HH, F)
     for (const deep of [3, -6]) for (const [u, v] of [[2, 1], [27, 10]]) { const [x, y] = through(P, ...scene(u, v, deep)), [a, b] = see(u, v, deep); assert.ok(Math.hypot(x - a, y - b) < 0.5, `${deep}: ${Math.hypot(x - a, y - b)}`) }
   }
-})
-
-test('the 3D view and the picture agree, also when the picture fills only part of the canvas', () => {
-  const { H } = setup(0.5, 0.2), P = eyeOf(H, C, W, HH), rect = { x: 100, y: 40, scale: 0.5 }, view = viewOf(H, C, W, HH), M = clipMatrix(P, view, rect, 900, 500)
-  const mul = (A, p) => [0, 1, 2, 3].map(r => A[r] * p[0] + A[4 + r] * p[1] + A[8 + r] * p[2] + A[12 + r] * p[3])
-  for (const at of [scene(0, 0, 0), scene(29, 11, 0), scene(10, 3, 2.5)]) {
-    const c = mul(M, mul(view, [...at, 1])), [x, y] = through(P, ...at)
-    assert.ok(Math.abs((c[0] / c[3] + 1) / 2 * 900 - (rect.x + x * rect.scale)) < 1e-3)
-    assert.ok(Math.abs((1 - c[1] / c[3]) / 2 * 500 - (rect.y + y * rect.scale)) < 1e-3)
-    assert.ok(c[3] > 0 && Math.abs(c[2] / c[3]) < 1)
-  }
-  const near = mul(M, mul(view, [...scene(15, 5, -2), 1])), far = mul(M, mul(view, [...scene(15, 5, 2), 1]))
-  assert.ok(near[2] / near[3] < far[2] / far[3], 'what stands on the board is nearer')
 })

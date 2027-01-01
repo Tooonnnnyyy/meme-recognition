@@ -80,6 +80,41 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .note .lang-toggle button { color: var(--soft); } .note .lang-toggle button[aria-pressed="true"] { background: #e6efec; color: var(--ink); }
 .credit { font-size: 13px; color: var(--soft); text-align: right; } .credit a { color: inherit; }
 
+/* Check my own board: the photo fills the window, the paper strip asks one thing at a time. */
+.only-read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.photo { position: relative; min-height: 0; overflow: hidden; background: #18251f; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.photo.aim { cursor: crosshair; }
+.photo:focus-visible { outline-offset: -4px; }
+.photo > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.glass { position: absolute; left: 0; top: 0; width: 200px; height: 200px; border-radius: 50%; overflow: hidden; pointer-events: none; visibility: hidden; box-shadow: 0 0 0 4px #fff, 0 10px 30px rgba(4, 14, 24, .55); }
+.glass.on { visibility: visible; }
+.glass canvas { width: 100%; height: 100%; display: block; }
+.glass b { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 20px; line-height: 1; font-weight: 760; padding: 5px 9px; border-radius: 3px; background: rgba(9, 24, 40, .86); color: #fff; }
+.glass b:empty { display: none; }
+.sample { position: relative; min-height: 0; overflow: hidden; background: #18251f; }
+.sample img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
+.sample i { position: absolute; width: 54px; height: 54px; border: 0 solid #fff; }
+.sample i:nth-of-type(1) { left: 9%; top: 9%; border-width: 5px 0 0 5px; } .sample i:nth-of-type(2) { right: 9%; top: 9%; border-width: 5px 5px 0 0; }
+.sample i:nth-of-type(3) { left: 9%; bottom: 9%; border-width: 0 0 5px 5px; } .sample i:nth-of-type(4) { right: 9%; bottom: 9%; border-width: 0 5px 5px 0; }
+.sample .credit, .photo .credit { position: absolute; left: 0; bottom: 0; padding: 5px 10px; font-size: 12px; line-height: 1.4; text-align: left; color: #fff; background: rgba(9, 24, 40, .66); cursor: auto; }
+.dropping .front { outline: 10px solid var(--amber); outline-offset: -10px; }
+
+.check .note { grid-template-columns: minmax(0, 1fr) auto auto; }
+.check .note .say { grid-column: 1; grid-row: 1; } .check .note .actions { grid-column: 3; grid-row: 1; }
+.proof { grid-column: 2; grid-row: 1; width: 112px; height: 112px; margin: -10px 0 -6px; border-radius: 50%; }
+.actions button[aria-pressed="true"] { background: #e6efec; }
+.tries { padding-left: 1.3em; margin-top: 6px; font-size: 17px; }
+.trail { display: flex; align-items: center; gap: 22px; min-width: 0; }
+.trail ol { list-style: none; display: flex; padding: 0; }
+.trail li { position: relative; }
+.trail li + li::before { content: ""; position: absolute; right: 100%; top: 50%; width: 14px; margin-right: -7px; border-top: 2px solid var(--rule); }
+.trail li.done + li::before { border-color: var(--ink); }
+.trail li button { display: flex; gap: 6px; align-items: baseline; height: 34px; margin: 0 7px; padding: 0 9px; border: 1.5px solid var(--rule); border-radius: 3px; background: var(--paper); font-size: 14px; line-height: 30px; white-space: nowrap; color: var(--soft); }
+.trail li button:disabled { cursor: default; }
+.trail li b { font-weight: 720; color: var(--ink); } .trail li b:empty { display: none; }
+.trail li.done button, .trail li.hidden button { border-color: var(--ink); } .trail li.now button { border-color: var(--ink); background: var(--amber); color: var(--ink); }
+.plain { border: 0; background: none; padding: 8px 0; font-size: 14px; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+
 @media (max-width: 860px) {
   .pair { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 4px; }
   .letter { width: 44px; height: 44px; font-size: 26px; }
@@ -93,4 +128,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .sheet h1 { font-size: 23px; } .sheet-head { margin-bottom: 12px; padding-bottom: 8px; }
   .move { font-size: 48px; } .actions { margin-top: 16px; grid-template-columns: 1fr 1fr; } .actions button { padding: 8px 10px; line-height: 1.25; }
   .lamp-switch { bottom: auto; left: auto; right: 16px; top: 56px; min-height: 40px; padding: 6px 14px; }
+  .check .note { grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; height: auto; min-height: 330px; } .check .note .actions { grid-column: 1 / -1; grid-row: 2; }
+  .check .note h1 { font-size: 26px; } .proof { width: 96px; height: 96px; margin: 0; } .check .note .actions button:nth-child(3) { grid-column: 1 / -1; } .check .note .back:nth-child(3) { display: none; }
+  .trail { display: contents; } .trail ol { order: -1; width: 100%; justify-content: space-between; } .trail .plain { margin-left: auto; font-size: 13px; }
+  .check .note footer { gap: 6px 10px; } .check .note .top { gap: 6px; } .check .note .top a { font-size: 16px; } .check .note .lang-toggle button { min-width: 34px; padding: 0 6px; font-size: 13px; }
+  .trail li button { flex-direction: column; align-items: center; gap: 0; height: 42px; margin: 0; padding: 3px 4px; font-size: 12px; line-height: 16px; min-width: 51px; } .trail li + li::before { display: none; } .trail li b { font-size: 15px; } .trail li b:empty { display: block; height: 16px; }
+  .tries { font-size: 15px; } .sample i { width: 38px; height: 38px; }
+}
+@media (max-width: 380px) { .check .note .top a { display: none; } }
+
+/* A phone on its side: the paper stands beside the photo. */
+@media (max-height: 520px) and (min-width: 560px) {
+  .front, .front.check { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 316px; }
+  .pair { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+  .note, .check .note { grid-template-columns: minmax(0, 1fr) auto; height: 100%; min-height: 0; overflow-y: auto; padding: 14px 16px 10px; row-gap: 10px; }
+  .note h1, .check .note h1 { font-size: 23px; } .note .say p { font-size: 15px; } .note .actions, .check .note .actions { grid-column: 1 / -1; grid-row: 2; grid-auto-flow: row; grid-template-columns: 1fr 1fr; margin: 0; }
+  .note .say { grid-column: 1; } .note .actions button { font-size: 15px; min-height: 44px; padding: 6px 8px; } .proof { width: 84px; height: 84px; }
+  .trail { display: contents; } .trail ol { order: -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; } .trail li button { width: 100%; height: 30px; margin: 0; padding: 0 8px; flex-direction: row; justify-content: space-between; line-height: 27px; font-size: 12px; } .trail li b { font-size: 14px; } .trail li + li::before { display: none; }
+  .note footer { flex-wrap: wrap; gap: 4px 10px; margin-top: 0; }
 }

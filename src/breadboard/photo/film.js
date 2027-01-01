@@ -1,6 +1,6 @@
 // The pieces an X-ray of a photo is made of: the film itself, the metal inside the
 // board, and the way of the current. Plain numbers only; view.js puts them on a canvas.
-import { LAST_V, getBoard } from '../core/board.js'
+import { getBoard } from '../core/board.js'
 import { clipOf } from '../core/circuit.js'
 
 // Deep enough to look buried, shallow enough to stay under its own holes: drawn at its
@@ -58,10 +58,17 @@ export function pointAt({ points, at, total }, s) { const t = Math.max(0, Math.m
 export function piece(path, from, to) { const a = Math.max(0, from), b = Math.min(path.total, to); return b - a <= 0 ? [] : [pointAt(path, a), ...path.points.filter((_, k) => path.at[k] > a && path.at[k] < b), pointAt(path, b)] }
 
 // Where a picture goes in a window: no empty edges, and as large as the part that
-// matters (`keep`, in picture pixels) allows.
-export function fitPicture([w, h], keep, width, height) {
-  const scale = Math.max(width / w, height / h, Math.min(width / keep.w, height / keep.h)), put = (size, room, a, b) => Math.min(0, Math.max(room - size * scale, room / 2 - (a + b / 2) * scale))
+// matters (`keep`, in picture pixels) allows. whole: show all of `keep`, even with edges.
+export function fitPicture([w, h], keep, width, height, whole = false) {
+  const inside = Math.min(width / keep.w, height / keep.h), scale = whole ? inside : Math.max(width / w, height / h, inside)
+  const put = (size, room, a, b) => (size * scale <= room ? (room - size * scale) / 2 : Math.min(0, Math.max(room - size * scale, room / 2 - (a + b / 2) * scale)))
   return { scale, x: put(w, width, keep.x, keep.w), y: put(h, height, keep.y, keep.h) }
 }
 
-export const acrossBoard = [0, LAST_V]
+const CLOSEST = 6
+// by: how much closer, round the point [x, y] of the window; then moved by [dx, dy].
+export function zoomPicture(fit, [w, h], [width, height], by, [x, y], [dx, dy] = [0, 0]) {
+  const scale = Math.min(CLOSEST, Math.max(Math.min(width / w, height / h), fit.scale * by)), k = scale / fit.scale
+  const put = (at, size, room) => Math.min(room / 2, Math.max(room / 2 - size * scale, at))
+  return { scale, x: put(x - (x - fit.x) * k + dx, w, width), y: put(y - (y - fit.y) * k + dy, h, height) }
+}

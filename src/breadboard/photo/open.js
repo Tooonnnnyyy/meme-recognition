@@ -1,0 +1,27 @@
+// From a file to pixels, and from pixels to a board. Nothing leaves the device.
+import { foundBy } from './read.js'
+
+const SIZES = [1600, 1280, 2000], BIG = 3200           // longest side: for finding, and for the magnifier
+
+// An <img> turns phone photos the right way up by itself.
+export async function openPhoto(source) {
+  const url = typeof source === 'string' ? source : URL.createObjectURL(source), image = new Image()
+  try { image.src = url; await image.decode() } finally { if (url !== source) URL.revokeObjectURL(url) }
+  const w = image.naturalWidth, h = image.naturalHeight, long = Math.max(w, h)
+  const sheet = size => { const k = Math.min(1, size / long), canvas = Object.assign(document.createElement('canvas'), { width: Math.round(w * k), height: Math.round(h * k) }), c = canvas.getContext('2d', { willReadFrequently: size !== BIG }); c.imageSmoothingQuality = 'high'; c.drawImage(image, 0, 0, canvas.width, canvas.height); return canvas }
+  const sizes = long > SIZES[1] ? SIZES.filter((s, k) => !k || s < long) : [long, long * 0.8], sheets = sizes.map(sheet)
+  return { picture: sheets[0], big: sheet(BIG), frames: sheets.map(s => { const { data, width, height } = s.getContext('2d').getImageData(0, 0, s.width, s.height); return { data, width, height } }) }
+}
+
+// In a worker, so that the page stays awake; on the page itself where none can start.
+export function readInBackground(frames, hear) {
+  let worker = null, over = false
+  const here = () => import('./job.js').then(({ readPhoto }) => { if (!over) setTimeout(() => readPhoto(frames, take), 30) })
+  const take = news => { if (over) return; if (news.failed) { hear({ found: null }); return } hear(news.found ? { found: foundBy(news.found.seen, news.found.sure) } : news) }
+  try {
+    worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }) => take(data); worker.onerror = e => { e.preventDefault?.(); worker.terminate(); worker = null; here() }
+    worker.postMessage(frames)
+  } catch { here() }
+  return () => { over = true; worker?.terminate() }
+}

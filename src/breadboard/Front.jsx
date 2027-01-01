@@ -7,12 +7,11 @@ import photoUrl from './photo/front/photo.webp'
 import photoMovedUrl from './photo/front/photo-moved.webp'
 import partsUrl from './photo/front/parts.webp'
 import partsMovedUrl from './photo/front/parts-moved.webp'
-import { Rich, useT } from '../i18n/react.jsx'
+import { Credit } from './Credit.jsx'
+import { useT } from '../i18n/react.jsx'
 
 const lens = makeLens(data), stories = { good: frontStory(lens, data, false), bad: frontStory(lens, data, true) }
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-const SOURCE = 'https://commons.wikimedia.org/wiki/File:Multimeter_probes_on_breadboard.jpg', LICENCE = 'https://creativecommons.org/licenses/by/4.0/'
-const link = href => text => <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>
 const fetchImage = src => { const image = new Image(); image.src = src; return image.decode().then(() => image) }
 
 // The second photo is the first one with a small piece replaced, so only one is loaded.
@@ -76,7 +75,7 @@ export function Front({ head, onOwn, onMore }) {
         <button className={moved ? 'main' : ''} onClick={onOwn}>{t('breadboard.own')}</button>
         {moved && <button onClick={onMore}>{t('breadboard.front.more')}</button>}
       </div>
-      <footer>{head}<small className="credit"><Rich text={t('breadboard.front.credit')} tags={{ author: link(SOURCE), licence: link(LICENCE) }} /></small></footer>
+      <footer>{head}<Credit of="front" /></footer>
     </section>
   </div>
 }

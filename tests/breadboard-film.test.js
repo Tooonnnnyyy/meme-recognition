@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { filmOf, fitPicture, measure, metalOf, piece } from '../src/breadboard/photo/film.js'
+import { filmOf, fitPicture, measure, metalOf, piece, zoomPicture } from '../src/breadboard/photo/film.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
 import { FRONT, frontStory } from '../src/breadboard/photo/front.js'
 
@@ -39,10 +39,22 @@ test('the part that matters always stays in view, whatever the shape of the wind
 test('one hole decides which lamp lights up in the two front photos', () => {
   const good = frontStory(lens, front, false), bad = frontStory(lens, front, true)
   assert.equal(good.lit, true); assert.equal(bad.lit, false); assert.equal(bad.stopsAt, 'f27'); assert.deepEqual(bad.fix, { from: 'f27', to: 'f26' })
-  const diff = Object.keys(FRONT.parts(false)).filter(k => JSON.stringify(FRONT.parts(false)[k]) !== JSON.stringify(FRONT.parts(true)[k])); assert.equal(diff.length, 1)
+  const a = FRONT.parts(false), b = FRONT.parts(true), diff = Object.keys(a).filter(k => JSON.stringify(a[k]) !== JSON.stringify(b[k])); assert.deepEqual(diff, ['resistor'])
 })
 
 test('every traced wire ends in the hole it is said to be in', () => {
   const ends = { in: [null, 'a26'], resistor: ['e26', 'f26'], moved: ['e26', 'f27'], lamp: ['j26', 'j25'], out: ['f25', null] }
   for (const [name, holes] of Object.entries(ends)) holes.forEach((id, k) => { if (!id) return; const [x, y] = front.lines[name].at(k ? -1 : 0), [a, b] = lens.hole(id), p = front.boardId === 'full' ? lens.pitch(25, 5) : 0; assert.ok(Math.hypot(x - a, y - b) < p * 0.5, `${name} ${id} is ${(Math.hypot(x - a, y - b) / p).toFixed(2)} holes away`) })
+})
+
+test('a picture that must be seen whole may leave a margin, and stays in the middle', () => {
+  const tall = fitPicture([1600, 1200], { x: 100, y: 100, w: 1400, h: 1000 }, 390, 540, true); assert.ok(Math.abs(tall.scale - 390 / 1400) < 1e-9); assert.ok(Math.abs(tall.y - (540 - 1200 * tall.scale) / 2) < 1e-9)
+  const [left, right] = [100, 1500].map(x => x * tall.scale + tall.x); assert.ok(left >= -1e-9 && right <= 390 + 1e-9)
+})
+
+test('zooming keeps the point under the finger, and never loses the picture', () => {
+  const size = [1600, 1200], room = [800, 600], start = fitPicture(size, { x: 0, y: 0, w: 1600, h: 1200 }, ...room, true), near = zoomPicture(start, size, room, 2, [200, 150]), at = f => [(200 - f.x) / f.scale, (150 - f.y) / f.scale]
+  at(start).forEach((v, k) => assert.ok(Math.abs(v - at(near)[k]) < 1e-6)); assert.equal(near.scale, 1)
+  const far = zoomPicture(near, size, room, 0.01, [0, 0]); assert.ok(far.scale >= 0.5 - 1e-9); const pulled = zoomPicture(near, size, room, 1, [0, 0], [9999, 9999]); assert.ok(pulled.x <= 400 && pulled.y <= 300)
+  assert.ok(zoomPicture(near, size, room, 1000, [0, 0]).scale <= 6)
 })
