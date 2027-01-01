@@ -208,6 +208,12 @@ export function findBoard(frame, previous = null) {
   return found && polish(found, w, h, radius => darkBlobs(gray, I, S, w, h, radius))
 }
 
+// A grid laid out by a person, pulled onto the holes of the photo. Null where too few can be seen.
+export function settle({ data, width: w, height: h }, H, columns) {
+  const gray = toGray(data, w * h), I = integral(gray, w, h), S = integralSquares(gray, w, h), found = polish({ H, columns, radius: 0, points: [] }, w, h, radius => darkBlobs(gray, I, S, w, h, radius))
+  return found.spots.length < 60 ? null : { ...found, gray }
+}
+
 // Now that the whole board is known, use every hole of it, the big near ones as well.
 function polish(found, w, h, spotsOf) {
   const { columns } = found, ends = []

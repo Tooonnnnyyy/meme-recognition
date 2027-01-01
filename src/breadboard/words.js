@@ -6,6 +6,9 @@ export function partName(t, part) {
   return t(`breadboard.part.${part.type}`)
 }
 
+// Sentences one after the other; Chinese full stops take no space.
+export const together = (t, ...said) => said.filter(Boolean).join(t.lang === 'zh' ? '' : ' ')
+
 // Short, as printed beside a hole: "a12", "13", "GND".
 export const placeTag = id => (id?.startsWith('pin:') ? id.slice(4) : id)
 

@@ -195,12 +195,16 @@ function findFix(lesson, roles, board, parts, now) {
     const to = freeHole(board, clip, used, from); if (!to) return
     moves.push({ kind: 'move', part: part.id, end, from: from.id, to: to.id, distance: far(from, to) + STIFF[part.type] + strain(part, end, to, board), reason: whyWrong(part, from, to, board) })
   }
+  // Where the current stops first. With several legs off, a person repairs them in the
+  // order the current meets them, so a repair further on has to wait.
+  const stop = steps(now.routes.find(r => r.path)?.path).find(s => s.gap), net = id => clipOf(board, id)
+  const atStop = m => !stop || (m.kind === 'turn' ? parts.find(p => p.id === m.part).ends.some(e => net(e) === stop.fromClip) : [m.from, m.to].some(h => net(h) === stop.fromClip))
   const score = list => {
     let best = null
     for (const m of list) {
       const fixed = applyFix(parts, m), after = judge(lesson, roles, board, fixed).cost
       if (after > now.cost - 0.4) continue
-      const rank = after * 100 + unlikeDrawing(lesson, board, fixed) * 4 + m.distance
+      const rank = after * 100 + unlikeDrawing(lesson, board, fixed) * 4 + m.distance + (after > 0 && !atStop(m) ? 1e4 : 0)
       if (!best || rank < best.rank) best = { ...m, rank, after }
     }
     return best

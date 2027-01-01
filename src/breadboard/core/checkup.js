@@ -19,9 +19,10 @@ function judge(marks, boardId, legsKnown) {
   const parts = partsOf(marks, legsKnown), d = diagnose(LESSON, parts, { boardId })
   if (simulate({ boardId, parts, ...STATE }).shortFrom.includes('13')) return { kind: 'short', d }
   if (d.works) return { kind: 'works', d, longLeg: d.check.find(c => c.kind === 'long-leg')?.hole ?? null }
-  const { fix } = d; if (!fix) return { kind: 'lost', d }
-  if (fix.kind === 'turn') return { kind: 'turn', d, reason: fix.reason, steps: d.steps }
-  return { kind: 'move', d, end: markOf(fix.part, fix.end), from: fix.from, to: fix.to, reason: fix.reason, steps: d.steps }
+  const { fix, steps } = d; if (!fix || !steps) return { kind: 'lost', d }
+  // left: how many repairs follow after this one.
+  if (fix.kind === 'turn') return { kind: 'turn', d, reason: fix.reason, left: steps - 1 }
+  return { kind: 'move', d, end: markOf(fix.part, fix.end), from: fix.from, to: fix.to, reason: fix.reason, left: steps - 1 }
 }
 
 // marks: hole per end, null where nobody can see it. legsKnown: can the long leg of the lamp be told?
@@ -35,7 +36,7 @@ export function verdictOf(marks, { boardId = 'half', legsKnown = true } = {}) {
     const spot = board.holes.find(h => h.net === net && !taken.has(h.id)); if (!spot) continue
     const v = judge({ ...marks, [end]: spot.id }, boardId, legsKnown)
     if (v.kind === 'works') return { kind: 'look', end, hole: spot.id, d: v.d, longLeg: v.longLeg }
-    if (v.kind !== 'lost' && v.end !== end && (!best || (v.steps ?? 9) < (best.steps ?? 9))) best = v
+    if (v.kind !== 'lost' && v.end !== end && (!best || (v.left ?? 9) < (best.left ?? 9))) best = v
   }
   return best || { kind: 'blind', hidden }
 }

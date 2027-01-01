@@ -9,7 +9,7 @@ import { doubts, rename } from './photo/second.js'
 import { storyFor } from './photo/story.js'
 import { Credit } from './Credit.jsx'
 import { PhotoStage } from './PhotoStage.jsx'
-import { whyWrong } from './words.js'
+import { together, whyWrong } from './words.js'
 import sampleUrl from './photo/front/sample.webp'
 import { useT } from '../i18n/react.jsx'
 
@@ -43,7 +43,7 @@ function Start({ head, trouble, onPick, onSample }) {
       <div className="say" aria-live="polite">
         <h1>{t(trouble ? 'breadboard.file.title' : 'breadboard.start.title')}</h1>
         <p>{t(trouble ? 'breadboard.file.hint' : 'breadboard.start.hint')}</p>
-        <p><small>{t('breadboard.start.stay')} {!finger && t('breadboard.start.drop')}</small></p>
+        <p><small>{together(t, t('breadboard.start.stay'), !finger && t('breadboard.start.drop'))}</small></p>
       </div>
       <div className="actions"><button className="main" onClick={onPick}>{t(finger ? 'breadboard.start.shoot' : 'breadboard.start.pick')}</button><button onClick={onSample}>{t('breadboard.start.sample')}</button></div>
       <footer>{head}</footer>
@@ -54,17 +54,19 @@ function Start({ head, trouble, onPick, onSample }) {
 function Board({ shot, head, onNew }) {
   const t = useT(), [found, setFound] = useState(undefined), [cut, setCut] = useState(null), [busy, setBusy] = useState(null)
   const [marks, setMarks] = useState({}), [at, setAt] = useState(0), [legsKnown, setLegsKnown] = useState(true), [tried, setTried] = useState(null), [told, setTold] = useState(false), [dark, setDark] = useState(false)
-  const [job, setJob] = useState('mark'), [taps, setTaps] = useState([]), [board, setBoard] = useState('half'), [off, setOff] = useState(false)
-  const [odds, setOdds] = useState(null), [agreed, setAgreed] = useState(NOTHING), done = useRef(false); done.current = ENDS.length <= at
-  useEffect(() => readInBackground(shot.frames, news => { if ('found' in news) setFound(news.found); if (news.cut) { const { width, height } = shot.frames[0]; setCut({ data: news.cut, width, height, canvas: canvasFrom(news.cut, { width, height }) }); setBusy(news.busy) } if (news.odds && !done.current) setOdds(news.odds) }), [shot])
+  const [job, setJob] = useState('mark'), [taps, setTaps] = useState([]), [board, setBoard] = useState('half'), [off, setOff] = useState(false), [fits, setFits] = useState(false)
+  const [odds, setOdds] = useState(null), [agreed, setAgreed] = useState(NOTHING), [given, setGiven] = useState(null), done = useRef(false); done.current = ENDS.length <= at
+  useEffect(() => readInBackground(shot.frames, news => { if ('found' in news) setFound(news.found); if (news.cut) { const { width, height } = shot.frames[0]; setCut({ data: news.cut, width, height, canvas: canvasFrom(news.cut, { width, height }) }); setBusy(news.busy) } if (news.odds && !done.current) setOdds(news.odds) }, given), [shot, given])
 
   // Everything is marked: does the reader see the legs in the same holes?
   const doubt = useMemo(() => (odds && ENDS.length <= at ? doubts(marks, odds, found.boardId, agreed)[0] : undefined), [odds, at, marks, found, agreed])
+  const wide = job === 'corners' || job === 'off' || (Boolean(found) && !found.sure && !fits)
   const near = useMemo(() => {
+    if (wide) return { x: 0, y: 0, w: shot.picture.width, h: shot.picture.height }
     if (!doubt) return null
     const { lens } = found, [[x, y], [p, q]] = [doubt.hole, doubt.other].map(h => lens.hole(h)), r = 3.6 * lens.pitch(...lens.place(doubt.hole)); return { x: (x + p) / 2 - r, y: (y + q) / 2 - r, w: 2 * r, h: 2 * r }
-  }, [doubt, found])
-  const end = ENDS[at], ready = Boolean(found) && at >= ENDS.length && job === 'mark' && !doubt, now = tried || marks
+  }, [doubt, found, wide, shot])
+  const end = ENDS[at], unsure = Boolean(found) && !found.sure && !fits, ready = Boolean(found) && ENDS.length <= at && job === 'mark' && !doubt, now = tried || marks
   const verdict = useMemo(() => (ready ? verdictOf(now, { boardId: found.boardId, legsKnown }) : null), [ready, now, found, legsKnown])
   // The current runs along the real parts where they can be made out in the photo. They are
   // looked for once, as they were marked; after a move only the last bit changes.
@@ -76,7 +78,7 @@ function Board({ shot, head, onNew }) {
   const go = k => { setTold(false); setDark(false); setTried(null); setAt(k) }
   const put = (hole, held) => {
     if (job === 'ten') { setTaps([hole]); setJob('twenty'); return }
-    if (job === 'twenty') { const right = renumber(found, taps[0], hole); if (!right) { setOff(true); setJob('ten'); return } setOff(false); renameAll(right); setJob('mark'); return }
+    if (job === 'twenty') { const right = renumber(found, taps[0], hole); if (!right) { setOff(true); setJob('ten'); return } resume(renameAll(right)); return }
     const which = doubt?.end || held || end, rest = Object.fromEntries(Object.entries(marks).filter(([e, h]) => h !== hole || e === which)); setMarks({ ...rest, [which]: hole })
     if (doubt) { setAgreed(new Set([...agreed, `${which}:${hole}`])); return }
     if (!held) { const next = ENDS.findIndex((e, k) => at < k && rest[e] === undefined); go(next < 0 ? ENDS.length : next) }
@@ -84,29 +86,38 @@ function Board({ shot, head, onNew }) {
   // New row numbers: the marks stay where they are and get new names.
   const renameAll = right => {
     const name = h => h && (nearestHole(right.lens, right.boardId, found.lens.hole(h))?.id ?? null)
-    setMarks(Object.fromEntries(Object.entries(marks).map(([e, h]) => [e, name(h)]))); setAgreed(new Set([...agreed].map(s => { const [e, h] = s.split(':'); return `${e}:${name(h)}` }))); if (odds) setOdds(rename(odds, found, right)); setFound(right)
+    const all = Object.fromEntries(Object.entries(marks).map(([e, h]) => [e, name(h)])); setMarks(all); setAgreed(new Set([...agreed].map(s => { const [e, h] = s.split(':'); return `${e}:${name(h)}` }))); if (odds) setOdds(rename(odds, found, right)); setFound(right); return all
   }
-  const corner = p => { const all = [...taps, p]; if (all.length < 4) { setTaps(all); return } setTaps([]); setFound(byHand(shot.frames[0], Object.fromEntries(CORNERS.map((c, k) => [c, all[k]])), board)); setJob('mark') }
+  // A new grid: whatever was marked or read on the old one is void.
+  const corner = p => {
+    const all = [...taps, p]; if (all.length < 4) { setTaps(all); return }
+    const hand = byHand(shot.frames[0], Object.fromEntries(CORNERS.map((c, k) => [c, all[k]])), board), { place, ...seen } = hand.seen
+    setTaps([]); setMarks({}); setAgreed(NOTHING); setOdds(null); setCut(null); setBusy(null); setFound(hand); setGiven(seen); setJob('mark'); go(0)
+  }
+  // Back to where the person was: the next leg, or the answer when all are marked.
+  const resume = all => { setJob('mark'); const k = ENDS.findIndex(e => all[e] === undefined); go(k < 0 ? ENDS.length : k) }
   const list = useMemo(() => (doubt ? [doubt.hole, doubt.other].map(hole => ({ hole, text: hole, tight: true })) : story || !found ? [] : Object.entries(marks).filter(([, h]) => h).map(([e, hole]) => ({ end: e, hole, text: t(`breadboard.tag.${legsKnown || !['long', 'short'].includes(e) ? e : 'leg'}`) }))), [marks, doubt, story, found, legsKnown, t]), dots = job === 'corners' ? taps : NONE
-  const aim = job === 'corners' ? 'point' : found && !story && (at < ENDS.length || job !== 'mark' || doubt) ? 'hole' : null
+  const look = found && (job === 'off' || (job === 'mark' && unsure)), aim = job === 'corners' ? 'point' : found && !look && !story && (at < ENDS.length || job !== 'mark' || doubt) ? 'hole' : null
 
   const shared = { t, onNew }, hide = () => { setMarks({ ...marks, [end]: null }); go(at + 1) }
-  const wrongNumbers = () => { setTold(false); setTried(null); setAt(k => Math.min(k, ENDS.length - 1)); setTaps([]); setOff(false); setJob('ten') }
+  const wrong = () => { setTold(false); setTried(null); setDark(false); setAt(k => Math.min(k, ENDS.length - 1)); setJob('off') }, start = what => { setTaps([]); setOff(false); setJob(what) }
   const panel = () => {
     if (job === 'corners') { return <Corners {...shared} k={taps.length} board={board} onBoard={setBoard} /> }
     if (found === undefined) { return <Title title={t('breadboard.reading')} /> }
-    if (found === null) { return <None {...shared} onHand={() => { setTaps([]); setJob('corners') }} /> }
-    if (job !== 'mark') { return <Numbers t={t} job={job} off={off} onBack={() => setJob('mark')} /> }
+    if (found === null) { return <None {...shared} onHand={() => start('corners')} /> }
+    if (job === 'off') { return <Off {...shared} rows={Boolean(BOARDS[found.boardId].railGroups)} onStart={start} onBack={() => resume(marks)} /> }
+    if (job !== 'mark') { return <Numbers t={t} job={job} off={off} onBack={() => resume(marks)} /> }
+    if (unsure) { return <Fits t={t} onYes={() => setFits(true)} onNo={() => setJob('off')} /> }
     if (end) { return <Ask t={t} end={end} at={at} legsKnown={legsKnown} onHidden={hide} onBack={() => go(at - 1)} onUnsure={() => setLegsKnown(v => !v)} /> }
     if (doubt) { return <Doubt t={t} doubt={doubt} onPick={hole => put(hole)} /> }
     if (!told && story) { return <Title title={t('breadboard.watch')} /> }
     return <Answer {...shared} v={verdict} shot={shot} found={found} tried={Boolean(tried)} legsKnown={legsKnown} dark={dark} onDark={() => setDark(true)} onTry={() => { setTold(false); setTried(moved(now, verdict)) }} onMarks={e => go(Math.max(0, ENDS.indexOf(e ?? 'signal')))} />
   }
   return <>
-    <PhotoStage shot={shot} found={found || null} cut={cut?.canvas} busy={busy} near={near} marks={list} dots={dots} ruler={Boolean(found) && !story} aim={aim} label={t('breadboard.stage.photo')} story={story} onHole={put} onPoint={corner} onSettled={() => setTold(true)}>{shot.sample && <Credit of="start" />}</PhotoStage>
+    <PhotoStage shot={shot} found={found || null} cut={cut?.canvas} busy={busy} near={near} marks={list} dots={dots} every={Boolean(look)} ruler={Boolean(found) && !story} aim={aim} label={t('breadboard.stage.photo')} story={story} onHole={put} onPoint={corner} onSettled={() => setTold(true)}>{shot.sample && <Credit of="start" />}</PhotoStage>
     <section className="note">
       {panel()}
-      <footer>{head}{found && job === 'mark' && <Trail t={t} marks={now} at={doubt ? ENDS.indexOf(doubt.end) : ready ? -1 : at} legsKnown={legsKnown} onGo={go} onNumbers={BOARDS[found.boardId].railGroups ? wrongNumbers : null} />}</footer>
+      <footer>{head}{found && job === 'mark' && !unsure && <Trail t={t} marks={now} at={doubt ? ENDS.indexOf(doubt.end) : ready ? -1 : at} legsKnown={legsKnown} onGo={go} onOff={wrong} />}</footer>
     </section>
   </>
 }
@@ -120,6 +131,14 @@ function Corners({ t, k, board, onBoard, onNew }) {
   const last = BOARDS[board].columns
   return <><Title title={t('breadboard.corner.ask', { hole: ['a1', 'j1', `j${last}`, `a${last}`][k] })}><p>{t('breadboard.corner.hint')}</p></Title>
     <div className="actions sizes" role="group" aria-label={t('breadboard.corner.rows')}>{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t('breadboard.corner.size', { rows: b.columns })}</button>)}<button onClick={onNew}>{t('breadboard.again')}</button></div></>
+}
+
+// The finder is not certain: the person looks before marking anything.
+function Fits({ t, onYes, onNo }) { return <><Title title={t('breadboard.fit.title')}><p>{t('breadboard.fit.hint')}</p></Title><div className="actions"><button className="main" onClick={onYes}>{t('breadboard.fit.yes')}</button><button onClick={onNo}>{t('breadboard.fit.no')}</button></div></> }
+
+function Off({ t, rows, onStart, onNew, onBack }) {
+  return <><Title title={t('breadboard.off.title')}><p>{t('breadboard.off.hint')}</p></Title>
+    <div className="actions sizes">{rows && <button onClick={() => onStart('ten')}>{t('breadboard.off.rows')}</button>}<button onClick={() => onStart('corners')}>{t('breadboard.off.holes')}</button><button onClick={onNew}>{t('breadboard.again')}</button><button onClick={onBack}>{t('breadboard.back')}</button></div></>
 }
 
 function Numbers({ t, job, off, onBack }) { return <><Title title={t(`breadboard.number.${job}`)}><p>{t(off ? 'breadboard.number.off' : 'breadboard.number.hint')}</p></Title><div className="actions"><button onClick={onBack}>{t('breadboard.cancel')}</button></div></> }
@@ -137,9 +156,9 @@ function Doubt({ t, doubt: { hole, other }, onPick }) {
 }
 
 // Which legs are done, in the order the current meets them. Any of them can be done again.
-function Trail({ t, marks, at, legsKnown, onGo, onNumbers }) {
+function Trail({ t, marks, at, legsKnown, onGo, onOff }) {
   return <div className="trail"><ol>{ENDS.map((e, k) => <li key={e} className={k === at ? 'now' : marks[e] ? 'done' : marks[e] === null ? 'hidden' : ''}><button disabled={marks[e] === undefined && k !== at} aria-current={k === at ? 'step' : undefined} onClick={() => onGo(k)}><span>{t(`breadboard.tag.${legsKnown || !['long', 'short'].includes(e) ? e : 'leg'}`)}</span><b>{marks[e] || (marks[e] === null ? '?' : '')}</b></button></li>)}</ol>
-    {onNumbers && <button className="plain" onClick={onNumbers}>{t('breadboard.number.wrong')}</button>}</div>
+    <button className="plain" onClick={onOff}>{t('breadboard.off.link')}</button></div>
 }
 
 // The hole itself, enlarged: whoever is told to move a leg can see why first.
@@ -156,11 +175,11 @@ function Answer({ t, v, shot, found, tried, legsKnown, dark, onDark, onTry, onMa
     return <><Title title={t('breadboard.dark.title')}><ol className="tries">{['push', 'code', 'lamp'].map(k => <li key={k}>{t(`breadboard.dark.${k}`)}</li>)}</ol></Title><div className="actions"><button className="main" onClick={copy}>{t(copied ? 'breadboard.dark.copied' : 'breadboard.dark.copy')}</button>{photo}</div></>
   }
   if (v.kind === 'works') {
-    return <><Title title={t(tried ? 'breadboard.tried.title' : 'breadboard.fine.title')}><p>{t(tried ? 'breadboard.tried.detail' : 'breadboard.fine.detail')} {v.longLeg && t('breadboard.fine.long', { hole: v.longLeg })}</p></Title><div className="actions">{tried ? <button className="main" onClick={onNew}>{t('breadboard.again')}</button> : <><button className="main" onClick={onDark}>{t('breadboard.fine.dark')}</button>{photo}</>}</div></>
+    return <><Title title={t(tried ? 'breadboard.tried.title' : 'breadboard.fine.title')}><p>{together(t, t(tried ? 'breadboard.tried.detail' : 'breadboard.fine.detail'), v.longLeg && t('breadboard.fine.long', { hole: v.longLeg }))}</p></Title><div className="actions">{tried ? <button className="main" onClick={onNew}>{t('breadboard.again')}</button> : <><button className="main" onClick={onDark}>{t('breadboard.fine.dark')}</button>{photo}</>}</div></>
   }
   if (v.kind === 'move' || v.kind === 'turn') {
     const turn = v.kind === 'turn', hole = turn ? v.d.parts.find(p => p.type === 'led').ends[0] : v.from
-    return <><Title title={turn ? t('breadboard.turned.title') : t('breadboard.shift.title', { what: what(v.end), from: v.from, to: v.to })}><p>{whyWrong(t, v.d.fix, v.d.parts)}</p></Title>
+    return <><Title title={turn ? t('breadboard.turned.title') : t('breadboard.shift.title', { what: what(v.end), from: v.from, to: v.to })}><p>{together(t, whyWrong(t, v.d.fix, v.d.parts), v.left > 0 && t('breadboard.shift.left', { count: v.left }))}</p></Title>
       <Proof shot={shot} found={found} hole={hole} tone="#ff5a4d" label={t('breadboard.proof', { hole })} />
       <div className="actions"><button className="main" onClick={onTry}>{t(turn ? 'breadboard.turned.try' : 'breadboard.shift.try')}</button><button onClick={() => onMarks(turn ? 'long' : v.end)}>{t('breadboard.proof.no', { hole })}</button></div></>
   }

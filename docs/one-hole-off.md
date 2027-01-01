@@ -8,9 +8,9 @@ Page: `breadboard.html`. Nothing leaves the device: no account, no server, no cl
 
 | Route | What it does |
 | --- | --- |
-| `#/` | Two real photos that differ by one hole. Which lamp lights up? |
-| `#/check` | Check my own board: photo, six taps, one answer |
-| `#/practice` | Faults on a 3D board, to find by dragging legs |
+| `#` | Two real photos that differ by one hole. Which lamp lights up? |
+| `#check` | Check my own board: photo, six taps, one answer |
+| `#practice` | Faults on a 3D board, to find by dragging legs |
 
 So far it checks one circuit: one LED, one resistor, two wires to an Arduino.
 
@@ -21,17 +21,21 @@ So far it checks one circuit: one LED, one resistor, two wires to an Arduino.
 - **The person** taps the six holes. Holes side by side are easy to mix up, so a small network looks at the same
   photo; where it is sure that the leg sits one row further, the page zooms in and asks "f26 or f27?".
 - A leg nobody can see stays open: the page says where to look instead of guessing.
+- With several legs wrong it goes from the pin on, one at a time, and says how many are left.
+- Where the holes do not fit, the person taps the four corner holes; the grid is then pulled onto the real holes.
 
 ## What was measured
 
 Ten photos by strangers, found on the web and labelled by hand, none of them used for training (they are not in this
-repository). On eight of them the program was sure where the board is; the numbers below are from those eight.
+repository). On eight of them the program was sure where the board is; the first three numbers are from those eight.
+On the ninth it asks the person whether the holes fit, on the tenth it finds nothing and asks for the corners.
 
 | Question | Result |
 | --- | --- |
 | Right marks that were questioned | 0 of 133 |
 | Marks one row off that were noticed | 142 of 212 (67%), always with the right hole named |
-| Row numbers as printed | 6 of 8 photos; in 2 a covered end of the board shifted them by 6 to 8 rows ("Fix row numbers" corrects it) |
+| Row numbers as printed | 6 of 8 photos; in 2 a covered end of the board shifted them by 6 to 8 rows ("Something off?" corrects it) |
+| Pictures without a breadboard taken for one | 0 of 22 (14 everyday pictures; 8 drawn: windows, perforated boards, a keyboard, noise) |
 
 Not measured yet: photos that beginners take of their own boards, in a real workshop. Until then treat the numbers
 as a good sign, not as proof.

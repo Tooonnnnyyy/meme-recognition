@@ -1,11 +1,13 @@
 // Reads one photo carefully: where the board is, and whether two looks agree on it.
 import { BOARDS, LAST_V, getBoard } from '../core/board.js'
-import { fitHomography } from '../vision/homography.js'
-import { slideColumns, turnAround } from '../vision/lattice.js'
+import { apply, fitHomography } from '../vision/homography.js'
+import { pitchAt, settle, slideColumns, turnAround } from '../vision/lattice.js'
 import { turnRail } from '../vision/rails.js'
-import { BoardTracker } from '../vision/tracker.js'
+import { BoardTracker, railsBeside } from '../vision/tracker.js'
+import { fitWarp } from '../vision/warp.js'
 import { makeLens } from './lens.js'
 import { boardOutline, cutOut } from './parts.js'
+import { looksReal } from './real.js'
 
 const SIZES = [1600, 1280, 2000], AGREE = 0.4          // longest sides in pixels; in holes
 
@@ -13,7 +15,8 @@ function look(frame) {
   const tracker = new BoardTracker(); let seen = null
   for (let k = 0; k < 3; k++) seen = tracker.update(frame) || seen
   if (!seen) return null
-  const { H, place, columns, boardId, rails, spots } = seen; return { H, place, columns, boardId, rails, spots, width: frame.width, height: frame.height }
+  const { H, place, columns, boardId, rails, spots } = seen, now = { H, place, columns, boardId, rails, spots, width: frame.width, height: frame.height }
+  return looksReal(frame, makeLens(now)) ? now : null
 }
 
 // How far apart two looks put the same holes, in holes. The photo may be of any size.
@@ -52,10 +55,14 @@ export function renumber(found, ten, twenty) {
   return foundBy({ ...seen, H: slideColumns(turned ? turnAround(seen.H, seen.columns) : seen.H, -by), rails: { top: slide(rails.top), bottom: slide(rails.bottom) }, warp: null, place: (a, b) => now(...bend(...was(a, b))) }, true)
 }
 
-// When nothing was found: the four corner holes, tapped one after the other.
-export function byHand({ width, height }, { a1, j1, jEnd, aEnd }, boardId) {
-  const { columns } = BOARDS[boardId], last = columns - 1
-  return foundBy({ H: fitHomography([[0, LAST_V], [0, 0], [last, 0], [last, LAST_V]], [a1, j1, jEnd, aEnd]), columns, boardId, rails: null, width, height, warp: null }, true)
+// When nothing was found, or in the wrong place: the four corner holes, tapped one after
+// the other. Nobody hits them exactly, so the grid is then pulled onto the holes near it.
+export function byHand(frame, { a1, j1, jEnd, aEnd }, boardId) {
+  const { width, height } = frame, { columns, railGroups } = BOARDS[boardId], last = columns - 1, ends = [[0, LAST_V], [0, 0], [last, 0], [last, LAST_V]], taps = [a1, j1, jEnd, aEnd], H = fitHomography(ends, taps)
+  const fine = settle(frame, H, columns), reach = pitchAt(H, last / 2, LAST_V / 2) * 0.8, near = fine && ends.every((p, k) => { const [x, y] = apply(fine.H, ...p); return Math.hypot(x - taps[k][0], y - taps[k][1]) < reach })
+  if (!near) return foundBy({ H, columns, boardId, rails: null, width, height, warp: null }, true)
+  const place = fitWarp(fine.H, columns, fine.spots), rails = railGroups ? railsBeside(frame, { ...fine, boardId }, place || undefined) : null
+  return foundBy({ H: fine.H, columns, boardId, rails, width, height, warp: place?.data ?? null }, true)
 }
 
 // Every hole with its place on the photo, for finding the one under a finger.

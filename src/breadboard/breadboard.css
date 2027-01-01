@@ -129,7 +129,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .move { font-size: 48px; } .actions { margin-top: 16px; grid-template-columns: 1fr 1fr; } .actions button { padding: 8px 10px; line-height: 1.25; }
   .lamp-switch { bottom: auto; left: auto; right: 16px; top: 56px; min-height: 40px; padding: 6px 14px; }
   .check .note { grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; height: auto; min-height: 330px; } .check .note .actions { grid-column: 1 / -1; grid-row: 2; }
-  .check .note h1 { font-size: 26px; } .proof { width: 96px; height: 96px; margin: 0; } .check .note .actions button:nth-child(3) { grid-column: 1 / -1; } .check .note .back:nth-child(3) { display: none; }
+  .check .note h1 { font-size: 26px; } .proof { width: 96px; height: 96px; margin: 0; } .check .note .actions button:nth-child(3):last-child { grid-column: 1 / -1; } .check .note .back:nth-child(3) { display: none; }
   .trail { display: contents; } .trail ol { order: -1; width: 100%; justify-content: space-between; } .trail .plain { margin-left: auto; font-size: 13px; }
   .check .note footer { gap: 6px 10px; } .check .note .top { gap: 6px; } .check .note .top a { font-size: 16px; } .check .note .lang-toggle button { min-width: 34px; padding: 0 6px; font-size: 13px; }
   .trail li button { flex-direction: column; align-items: center; gap: 0; height: 42px; margin: 0; padding: 3px 4px; font-size: 12px; line-height: 16px; min-width: 51px; } .trail li + li::before { display: none; } .trail li b { font-size: 15px; } .trail li b:empty { display: block; height: 16px; }

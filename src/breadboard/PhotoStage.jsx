@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Layer, magnify } from './photo/pointer.js'
+import { Layer, glassHoles, magnify, stepFrom } from './photo/pointer.js'
 import { nearestHole } from './photo/read.js'
 import { PhotoView } from './photo/view.js'
 
@@ -16,8 +16,9 @@ function glassAt(x, y, finger, [w, h]) {
 
 // A photo with a magnifier. aim: 'hole' (touches snap to holes), 'point' or null.
 // marks: [{ end, hole, text, quiet }]; a touch on a marked hole picks that mark up again.
+// every: a dot in every hole, to see whether they fit.
 // busy: the box to show while nothing else is asked for; near: a box to look at more closely.
-export function PhotoStage({ shot, found, cut, busy, near = null, children, marks = [], dots = [], ruler = false, aim, label, story, onHole, onPoint, onSettled }) {
+export function PhotoStage({ shot, found, cut, busy, near = null, children, marks = [], dots = [], every = false, ruler = false, aim, label, story, onHole, onPoint, onSettled }) {
   const box = useRef(null), canvas = useRef(null), over = useRef(null), glass = useRef(null), name = useRef(null), view = useRef(null), layer = useRef(null), now = useRef({}), came = useRef(false), [spoken, setSpoken] = useState('')
   now.current = { shot, found, marks, aim, onHole, onPoint, onSettled }
 
@@ -34,19 +35,21 @@ export function PhotoStage({ shot, found, cut, busy, near = null, children, mark
     if (near) { came.current = true; view.current.approach(near); return undefined } if (!busy) return undefined
     const wait = setTimeout(() => { came.current = true; view.current.approach(busy) }, calm() || came.current ? 0 : 1150); return () => clearTimeout(wait)
   }, [busy, near])
-  useEffect(() => { layer.current.set({ marks, dots, ruler }) }, [marks, dots, ruler])
+  useEffect(() => { layer.current.set({ marks, dots, every, ruler }) }, [marks, dots, every, ruler])
   useEffect(() => { const v = view.current; if (!story) { v.rest(); v.setStory(null); return } const on = v.began !== null; v.setStory(story); if (!on) { if (busy) v.approach(busy); v.play() } }, [story])
-  useEffect(() => { if (!aim) hide() }, [aim])
+  useEffect(() => hide(), [aim])
 
-  const hide = () => { glass.current.classList.remove('on'); layer.current?.set({ hover: null }) }
+  const hide = () => { glass.current.classList.remove('on'); name.current.textContent = ''; layer.current?.set({ hover: null }) }
   // Shows what is under the finger, enlarged, beside or above it.
   const show = (x, y, touch) => {
     const { found, aim, shot, marks } = now.current, v = view.current, at = v.back([x, y]), hole = aim === 'hole' ? nearestHole(found.lens, found.boardId, at)?.id : null
     if (aim === 'hole' && !hole) { hide(); return null }
-    magnify(glass.current.querySelector('canvas'), { big: shot.big, ratio: shot.big.width / shot.picture.width, found, middle: touch === 'keys' ? found.lens.hole(hole) : at, hole })
-    const [gx, gy] = glassAt(x, y, touch === true, v.css)
-    glass.current.style.transform = `translate(${Math.round(gx - GLASS / 2)}px, ${Math.round(gy - GLASS / 2)}px)`; glass.current.classList.add('on'); name.current.textContent = hole || ''
-    layer.current.set({ hover: hole }); return { hole, at, held: marks.find(m => m.hole === hole)?.end }
+    const holes = glassHoles(hole ? found.lens.pitch(...found.lens.place(hole)) * v.fit.scale : 0, GLASS, touch === true); name.current.textContent = hole || ''
+    if (holes) {
+      magnify(glass.current.querySelector('canvas'), { big: shot.big, ratio: shot.big.width / shot.picture.width, found, middle: touch === 'keys' ? found.lens.hole(hole) : at, hole, holes })
+      const [gx, gy] = glassAt(x, y, touch === true, v.css); glass.current.style.transform = `translate(${Math.round(gx - GLASS / 2)}px, ${Math.round(gy - GLASS / 2)}px)`
+    }
+    glass.current.classList.toggle('on', Boolean(holes)); layer.current.set({ hover: hole, named: !holes }); return { hole, at, held: marks.find(m => m.hole === hole)?.end }
   }
 
   useEffect(() => {
@@ -77,13 +80,16 @@ export function PhotoStage({ shot, found, cut, busy, near = null, children, mark
     return () => { for (const [type, fn] of Object.entries(list)) el.removeEventListener(type, fn); el.removeEventListener('wheel', wheel) }
   }, [])
 
-  // From hole to hole with the arrow keys, as they lie on the screen.
+  // From hole to hole with the arrow keys, as they lie on the screen; + and - zoom.
   const keys = e => {
     const { found, aim, onHole } = now.current, l = layer.current; if (aim !== 'hole') return
     if (e.key === 'Enter' && l.hover) { e.preventDefault(); onHole(l.hover, null); return }
+    const v = view.current, [w, h] = v.css, by = { '+': 1.3, '=': 1.3, '-': 1 / 1.3 }[e.key], spot = id => { const p = v.spot(found.lens.hole(id)); return [p.x, p.y] }
+    if (by) { v.zoom(by, l.hover ? spot(l.hover) : [w / 2, h / 2]); if (l.hover) show(...spot(l.hover), 'keys'); return }
     const way = ARROWS[e.key]; if (!way) return; e.preventDefault()
-    const v = view.current, from = l.hover ? found.lens.hole(l.hover) : v.back([v.css[0] / 2, v.css[1] / 2]), step = found.lens.pitch(...found.lens.place(l.hover || 'e10')), to = nearestHole(found.lens, found.boardId, [from[0] + way[0] * step * (l.hover ? 1 : 0), from[1] + way[1] * step * (l.hover ? 1 : 0)], 4); if (!to) return
-    const p = v.spot(to.at); show(p.x, p.y, 'keys'); setSpoken(to.id)
+    const { lens, boardId } = found, to = l.hover ? stepFrom(lens, boardId, l.hover, way) : nearestHole(lens, boardId, v.back([v.css[0] / 2, v.css[1] / 2]), 40)?.id; if (!to) return
+    const [x, y] = spot(to); if (x < 30 || y < 30 || w - 30 < x || h - 30 < y) v.zoom(1, [x, y], [w / 2 - x, h / 2 - y])
+    show(...spot(to), 'keys'); setSpoken(to)
   }
 
   return <div className={`photo ${aim ? 'aim' : ''}`} ref={box} tabIndex={aim === 'hole' ? 0 : -1} role="application" aria-label={label} onKeyDown={keys}>

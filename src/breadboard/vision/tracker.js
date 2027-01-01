@@ -8,6 +8,15 @@ import { fitWarp } from './warp.js'
 
 const same = (u, v) => [u, v]
 const PLUS_BY_DEFAULT = { top: 'near', bottom: 'far' }
+// Which row of a rail is plus: the red one, or what most makers do when no colour shows.
+const plusOf = (lean, side) => (Math.abs(lean) < 0.05 ? PLUS_BY_DEFAULT[side] : lean > 0 ? 'near' : 'far')
+const leanOf = tint => (tint ? Math.max(-1, Math.min(1, tint.near - tint.far)) : 0)
+
+// The rails beside a grid that is known to be right.
+export function railsBeside(frame, { gray, H, columns, boardId }, place) {
+  const rails = findRails({ gray, H, boardId }, frame.width, frame.height, place), tint = railColours(frame, H, rails, columns, place)
+  return Object.fromEntries(['top', 'bottom'].map(side => [side, rails[side] && { ...rails[side], plus: plusOf(leanOf(tint[side]), side) }]))
+}
 
 // Where a hole is on this very board, in board units. Rails differ from maker to maker.
 export function holePlace(id, boardId = 'half', rails = null) {
@@ -66,7 +75,7 @@ export class BoardTracker {
     if (now.fresh || this.age < 6 || this.age % 12 === 0) this.look(frame, now)
     this.age++
     this.last = now
-    const rail = side => this.rails[side] && { ...this.rails[side], plus: Math.abs(this.plus[side]) < 0.05 ? PLUS_BY_DEFAULT[side] : this.plus[side] > 0 ? 'near' : 'far' }
+    const rail = side => this.rails[side] && { ...this.rails[side], plus: plusOf(this.plus[side], side) }
     return { H: now.H, place: now.place, columns: now.columns, boardId: now.boardId, rails: { top: rail('top'), bottom: rail('bottom') }, generation: this.generation, spots: now.spots.length, hidden: now.hidden, pitch: pitchOf(now.H, now.columns), sure: Math.abs(this.turn) > 0.5 }
   }
 
@@ -89,7 +98,7 @@ export class BoardTracker {
     if (slip) { this.move(now, slideColumns(now.H, slip)); for (const side of [rails.top, rails.bottom]) if (side) side.phase -= slip }
     const keep = (a, b) => (b && (!a || b.score > a.score * 0.8) ? b : a)
     this.rails = { top: keep(this.rails.top, rails.top), bottom: keep(this.rails.bottom, rails.bottom) }
-    const tint = railColours(frame, now.H, rails, now.columns, now.place), lean = side => (tint[side] ? Math.max(-1, Math.min(1, tint[side].near - tint[side].far)) : 0)
+    const tint = railColours(frame, now.H, rails, now.columns, now.place), lean = side => leanOf(tint[side])
     this.plus.top += lean('top'); this.plus.bottom += lean('bottom')
     // Most makers print red inside on the j side and outside on the a side.
     this.turn += Math.max(-1, Math.min(1, lean('top') - lean('bottom')))

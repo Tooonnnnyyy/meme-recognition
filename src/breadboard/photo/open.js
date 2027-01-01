@@ -14,14 +14,14 @@ export async function openPhoto(source) {
 }
 
 // In a worker, so that the page stays awake; on the page itself where none can start.
-export function readInBackground(frames, hear) {
+export function readInBackground(frames, hear, given = null) {
   let worker = null, over = false
-  const here = () => import('./job.js').then(({ readPhoto }) => { if (!over) setTimeout(() => readPhoto(frames, take), 30) })
+  const here = () => import('./job.js').then(({ readPhoto }) => { if (!over) setTimeout(() => readPhoto(frames, take, given), 30) })
   const take = news => { if (over) return; if (news.failed) { hear({ found: null }); return } hear(news.found ? { found: foundBy(news.found.seen, news.found.sure) } : news) }
   try {
     worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }) => take(data); worker.onerror = e => { e.preventDefault?.(); worker.terminate(); worker = null; here() }
-    worker.postMessage(frames)
+    worker.postMessage({ frames, given })
   } catch { here() }
   return () => { over = true; worker?.terminate() }
 }

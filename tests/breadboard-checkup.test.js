@@ -43,3 +43,22 @@ test('with two legs hidden it asks for another photo instead of guessing', () =>
 })
 
 test('it says nothing about code: a right circuit stays right', () => assert.equal(verdictOf(right).from, undefined))
+
+test('with several legs off it starts where the current stops, and says how many are left', () => {
+  let marks = { signal: 'a20', 'resistor-1': 'e26', 'resistor-2': 'f22', long: 'j17', short: 'j14', ground: 'f11' }
+  const row = hole => +hole.slice(1), stops = [[20, 26], [22, 17], [14, 11]]
+  for (const [k, pair] of stops.entries()) {
+    const v = verdictOf(marks); assert.equal(v.kind, 'move'); assert.deepEqual([row(v.from), row(v.to)].sort(), [...pair].sort(), `step ${k + 1}: ${v.from} to ${v.to}`); assert.equal(v.left, 2 - k)
+    marks = moved(marks, v)
+  }
+  assert.equal(verdictOf(marks).kind, 'works')
+})
+
+test('whatever two legs are off, the first advice is about the strip where the current stops', () => {
+  const good = { signal: 'a5', 'resistor-1': 'c5', 'resistor-2': 'c10', long: 'e10', short: 'e11', ground: 'a11' }; let cases = 0
+  for (const [p, a] of ENDS.entries()) for (const b of ENDS.slice(p + 1)) for (const by of [2, 3]) {
+    const off = h => h[0] + (+h.slice(1) + by * 6), v = verdictOf({ ...good, [a]: off(good[a]), [b]: off(good[b]) }); if (v.kind !== 'move' || !v.left) continue; cases++
+    const { stopsAt } = v.d.story, strip = h => h.slice(1); assert.ok([v.from, v.to].some(h => strip(h) === strip(stopsAt)), `${a} and ${b} by ${by * 6}: stops at ${stopsAt}, advice ${v.from} to ${v.to}`)
+  }
+  assert.ok(cases > 12, `${cases} cases`)
+})

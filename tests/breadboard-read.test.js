@@ -15,6 +15,18 @@ test('two looks at different sizes that agree make a sure answer', () => {
 
 test('a picture without a board gives nothing', () => assert.equal(findInPhoto(size => ({ width: size, height: size >> 1, data: new Uint8ClampedArray(size * (size >> 1) * 4).fill(90) }), { sizes: [640, 480] }), null))
 
+// Square holes on an even grid that fills the whole picture: a perforated board, a wall of windows.
+const grid = (pitch, hole = 0.25) => size => { const k = size / 960, width = size, height = Math.round(540 * k), data = new Uint8ClampedArray(width * height * 4).fill(255), step = pitch * k, odd = x => Math.abs(x / step - Math.round(x / step)) < hole; for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(odd(x) && odd(y) ? [38, 38, 40] : [222, 196, 140], (y * width + x) * 4); return { data, width, height } }
+const noise = size => { const width = size, height = Math.round(size * 0.6), data = new Uint8ClampedArray(width * height * 4).fill(255); let s = 7; for (let i = 0; i < data.length; i++) { if (i % 4 === 3) continue; s = (Math.imul(s, 1103515245) + 12345) >>> 0; data[i] = s >>> 24 } return { data, width, height } }
+
+test('holes without a groove between them are no breadboard', () => { for (const pitch of [24, 31]) assert.equal(findInPhoto(grid(pitch), { sizes: [1280, 960] }), null, `pitch ${pitch}`) })
+
+test('a handful of holes that happen to fit is no breadboard', () => assert.equal(findInPhoto(noise, { sizes: [960, 768] }), null))
+
+test('a board with half of its holes under parts is still one', () => {
+  const covered = (u, v) => (u > 3 && u < 11 && v > -1 && v < 5) || (u > 13 && u < 22 && v > 6 && v < 12), found = findInPhoto(shot({ pitch: 24, tilt: 0.3 }, covered), { sizes: [1280, 960] }); assert.ok(found); assert.equal(found.boardId, 'half')
+})
+
 test('the nearest hole to a touch is found, and nothing far from the board', () => {
   const { lens, boardId } = findInPhoto(shot({ pitch: 24 }), { sizes: [960] }), [x, y] = lens.hole('c7')
   assert.equal(nearestHole(lens, boardId, [x + 5, y - 4])?.id, 'c7'); assert.equal(nearestHole(lens, boardId, [-400, -400]), null)
@@ -35,7 +47,13 @@ test('two taps beside the printed 10 and 20 put the row numbers right', () => {
   assert.equal(renumber(found, 'a10', 'a20').lens.hole('c10')[0], found.lens.hole('c10')[0]); assert.equal(renumber(found, 'a10', 'a17'), null)
 })
 
-test('four corner holes tapped by hand stand in for the finder', () => {
+test('four corner holes tapped by hand stand in for the finder, also where no holes can be made out', () => {
   const H = view({ pitch: 24, tilt: 0.3 }), at = (u, v) => { const z = H[6] * u + H[7] * v + H[8]; return [(H[0] * u + H[1] * v + H[2]) / z, (H[3] * u + H[4] * v + H[5]) / z] }
-  const hand = byHand({ width: 960, height: 540 }, { a1: at(0, 11), j1: at(0, 0), jEnd: at(29, 0), aEnd: at(29, 11) }, 'half'), [x, y] = hand.lens.hole('e15'), want = at(14, 7); assert.ok(Math.hypot(x - want[0], y - want[1]) < 0.5)
+  const hand = byHand({ width: 960, height: 540, data: new Uint8ClampedArray(960 * 540 * 4).fill(200) }, { a1: at(0, 11), j1: at(0, 0), jEnd: at(29, 0), aEnd: at(29, 11) }, 'half'), [x, y] = hand.lens.hole('e15'), want = at(14, 7); assert.ok(Math.hypot(x - want[0], y - want[1]) < 0.5)
+})
+
+test('shaky taps on the corners are pulled onto the holes, and the rails are found too', () => {
+  const set = { pitch: 24, tilt: 0.3, angle: 0.1 }, H = view(set), frame = shot(set)(960), at = (u, v) => { const z = H[6] * u + H[7] * v + H[8]; return [(H[0] * u + H[1] * v + H[2]) / z, (H[3] * u + H[4] * v + H[5]) / z] }, shake = ([x, y], dx, dy) => [x + dx, y + dy]
+  const hand = byHand(frame, { a1: shake(at(0, 11), 6, -5), j1: shake(at(0, 0), -5, 6), jEnd: shake(at(29, 0), 7, 4), aEnd: shake(at(29, 11), -4, -7) }, 'half'); assert.equal(hand.sure, true); assert.ok(hand.seen.rails.top && hand.seen.rails.bottom)
+  for (const [id, u, v] of [['a1', 0, 11], ['j30', 29, 0], ['e15', 14, 7], ['c22', 21, 9]]) { const [x, y] = hand.lens.hole(id), want = at(u, v); assert.ok(Math.hypot(x - want[0], y - want[1]) < 1.5, `${id} is ${Math.hypot(x - want[0], y - want[1]).toFixed(1)} px off`) }
 })
