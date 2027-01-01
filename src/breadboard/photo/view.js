@@ -1,0 +1,154 @@
+// Puts the X-ray of a photo on a canvas, bottom to top: photo, film, metal, current
+// inside the metal, the parts cut out of the photo, current in the wires, light, rings.
+import { clipsBetween, filmOf, fitPicture, metalOf, piece, pointAt } from './film.js'
+import { halfPlane } from './lens.js'
+import { getBoard } from '../core/board.js'
+
+const SWEEP = 1150, WAIT = 250, SPEED = 1.75, GAP = 52, DRIFT = 0.16         // ms, ms, picture pixels per ms, between beads, bead speed
+const AMBER = '255,194,61', RED = '#ff5a4d', GREEN = '#58d08a'
+const ease = t => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2), canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h })
+const within = (p, [x, y]) => { let s = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) s = !s; return s }
+const trail = (c, points) => { points.forEach(([x, y], k) => (k ? c.lineTo(x, y) : c.moveTo(x, y))) }
+
+// The film with every piece of metal under it, drawn once per picture.
+function develop(picture, lens, boardId, [w, h]) {
+  const film = canvasOf(w, h), c = film.getContext('2d', { willReadFrequently: true }), from = [], pitch = lens.pitch(...middleOf(lens, [w, h]))
+  c.drawImage(picture, 0, 0, w, h); const image = c.getImageData(0, 0, w, h); image.data.set(filmOf(image.data, w, h, pitch * 0.3)); c.putImageData(image, 0, 0)
+  for (let u = 0; u < lens.columns; u++) if (sees(lens, u, [w, h])) from.push(u)
+  c.lineJoin = 'round'; c.beginPath()
+  for (const h of getBoard(boardId).holes) { const p = lens.place(h.id); if (!from.includes(Math.round(p[0]))) continue; trail(c, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => lens.at(p[0] + a * 0.2, p[1] + b * 0.2))); c.closePath() }
+  c.lineWidth = pitch * 0.028; c.strokeStyle = 'rgba(190,226,250,.3)'; c.stroke()
+  for (const id of clipsBetween(boardId, from[0] ?? 0, from.at(-1) ?? 0)) {
+    const m = metalOf(lens, boardId, id)
+    c.beginPath(); trail(c, m.outline); c.closePath(); c.fillStyle = 'rgba(150,200,236,.15)'; c.fill(); c.lineWidth = pitch * 0.032; c.strokeStyle = 'rgba(186,224,250,.55)'; c.stroke()
+    c.beginPath(); m.springs.forEach(s => trail(c, s)); c.lineWidth = pitch * 0.045; c.strokeStyle = 'rgba(206,234,252,.42)'; c.stroke()
+  }
+  return film
+}
+const sees = (lens, u, [w, h]) => [-3, 0, 5.5, 11, 14].some(v => { if (lens.away(u, v) <= 0) return false; const [x, y] = lens.at(u, v); return x > -40 && y > -40 && x < w + 40 && y < h + 40 })
+function middleOf(lens, [w, h]) { let best = [lens.columns / 2, 5.5], d = Infinity; for (let u = 0; u < lens.columns; u++) { const [x, y] = lens.at(u, 5.5), e = Math.hypot(x - w / 2, y - h / 2); if (e < d) { d = e; best = [u, 5.5] } } return best }
+
+export class PhotoView {
+  constructor(canvas, { lens, boardId, size, keep, calm = false, onSettled }) {
+    Object.assign(this, { canvas, lens, boardId, size, keep, calm, onSettled, ctx: canvas.getContext('2d'), fit: { scale: 1, x: 0, y: 0 }, films: new WeakMap(), began: null, story: null, wait: 0 })
+    this.pitch = lens.pitch(...middleOf(lens, size)); this.tick = this.tick.bind(this); this.seen = true
+    const us = []; for (let u = -6; u <= lens.columns + 5; u += 0.5) if (sees(lens, u, size)) us.push(u)
+    const ends = [us[0] - 1, us.at(-1) + 1]; this.sweepFrom = lens.away(ends[0], 5.5) < lens.away(ends[1], 5.5) ? ends : [...ends].reverse()
+  }
+
+  // `cut` holds the parts alone, on a transparent ground. Both in picture pixels.
+  setPicture(picture, cut) { this.still = null; const old = this.picture && { picture: this.picture, cut: this.cut, film: this.films.get(this.picture) }; this.picture = picture; this.cut = cut; if (old && old.picture !== picture && !this.calm) this.fade = { ...old, at: performance.now() }; this.kick() }
+  film(picture = this.picture) { if (!this.films.has(picture)) this.films.set(picture, develop(picture, this.lens, this.boardId, this.size)); return this.films.get(picture) }
+  setStory(story, { from = 0 } = {}) { this.still = null; this.story = story; this.settled = false; if (this.began !== null) this.started = performance.now() - from / SPEED - (this.calm ? 1e6 : 0); this.kick() }
+
+  play(now = performance.now()) { this.still = null; this.film(); this.began = now - (this.calm ? 1e6 : 0); this.started = this.began + SWEEP + WAIT; this.settled = false; this.kick() }
+  rest() { this.still = null; this.began = null; this.kick() }
+
+  resize(width, height, dpr = Math.min(2, window.devicePixelRatio || 1)) {
+    this.still = null; this.css = [width, height]; this.canvas.width = Math.round(width * dpr); this.canvas.height = Math.round(height * dpr); this.dpr = dpr
+    this.fit = fitPicture(this.size, this.keep, width, height); this.draw(performance.now()); this.kick()
+  }
+  spot([x, y]) { return { x: x * this.fit.scale + this.fit.x, y: y * this.fit.scale + this.fit.y } }
+  watch(on) { this.seen = on; if (on) this.kick() }
+  kick() { if (!this.frame && !this.gone) this.frame = requestAnimationFrame(this.tick) }
+  tick(now) { this.frame = 0; if (this.gone || !this.css) return; const moving = this.draw(now); if (moving && this.seen && !document.hidden) this.kick() }
+  dispose() { this.gone = true; cancelAnimationFrame(this.frame) }
+
+  // Returns whether something will look different in the next frame.
+  draw(now) {
+    const { ctx: c, fit: f, dpr: d, story, size: [w, h], pitch } = this; if (!this.picture) return false
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.canvas.width, this.canvas.height); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); c.lineJoin = c.lineCap = 'round'
+    const over = this.began !== null && story ? (now - this.started) * SPEED - story.path.total : -1
+    if (over > 1300 && !this.fade && !this.calm) { if (!this.still) this.keep_(now); if (this.still !== 'making') { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.still, 0, 0); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); if (story.lit) { this.beads(story, story.path.total, 1, now); this.light(story, 1, now) } return story.lit } }
+    const age = this.fade ? (now - this.fade.at) / 320 : 1, old = age < 1 ? this.fade : null; if (age >= 1) this.fade = null
+    const both = (now_, before) => { if (old && before) { c.drawImage(before, 0, 0, w, h); c.globalAlpha = age; c.drawImage(now_, 0, 0, w, h); c.globalAlpha = 1 } else c.drawImage(now_, 0, 0, w, h) }
+    both(this.picture, old?.picture)
+    const t = this.began === null ? 0 : Math.min(1, Math.max(0, (now - this.began) / SWEEP)), head = this.began === null || !story ? -1 : (now - this.started) * SPEED, end = story ? story.path.total : 0
+    const stuck = story && !story.lit && head >= end, lampAt = story?.way.find(s => s.part === story.lampPart), on = story?.lit && lampAt && head > (lampAt.from + lampAt.to) / 2
+    if (t > 0) {
+      c.save(); const u = this.sweepFrom[0] + (this.sweepFrom[1] - this.sweepFrom[0]) * ease(t)
+      if (t < 1) { const side = halfPlane(this.lens, u, w, h), low = this.sweepFrom[0] < this.sweepFrom[1]; c.beginPath(); if (!low) c.rect(0, 0, w, h); if (side.length) { trail(c, side); c.closePath() } c.clip('evenodd') }
+      both(this.film(), old?.film)
+      if (story && head >= 0) { this.metal(story, head, stuck, now); this.current(story, head, stuck, now, true) }
+      if (this.cut) both(this.cut, old?.cut)
+      c.restore()
+      if (t < 1) this.sweepLine(u)
+    }
+    if (story && head >= 0) this.current(story, head, stuck, now, false)
+    if (on && this.still !== 'making') this.light(story, Math.min(1, (head - (lampAt.from + lampAt.to) / 2) / (SPEED * 240)), now)
+    if (stuck) this.rings(story, Math.min(1, (head - end) / (SPEED * 260)))
+    if (story && head >= 0 && (story.lit ? on : stuck)) this.rowNames(story, Math.min(1, (head - (story.lit ? lampAt.to : end)) / (SPEED * 260) + (story.lit ? 1 : 0)))
+    if (story && !this.settled && head >= (story.lit ? (lampAt?.to ?? end) : end)) { this.settled = true; queueMicrotask(() => this.onSettled?.(story)) }
+    return Boolean(!this.calm && (old || (this.began !== null && (t < 1 || (story && (head < end || story.lit || head < end + 1200))))))
+  }
+
+  // A copy of the finished picture without what keeps moving.
+  keep_(now) {
+    this.still = 'making'; this.draw(now); const copy = canvasOf(this.canvas.width, this.canvas.height); copy.getContext('2d').drawImage(this.canvas, 0, 0); this.still = copy
+  }
+
+  sweepLine(u) {
+    const { ctx: c, lens, fit } = this, a = lens.at(u, -4), b = lens.at(u, 15), far = (p, q) => [p[0] + (p[0] - q[0]) * 2, p[1] + (p[1] - q[1]) * 2]
+    c.save(); c.shadowColor = '#bfe6ff'; c.shadowBlur = 26 * this.dpr * fit.scale; c.strokeStyle = '#f2fbff'; c.lineWidth = 2.5 / fit.scale; c.beginPath(); trail(c, [far(a, b), far(b, a)]); c.stroke(); c.restore()
+  }
+
+  // Strips glow from the moment the current gets to them.
+  metal(story, head, stuck, now) {
+    const { ctx: c, lens, boardId, pitch } = this
+    for (const s of story.way) {
+      if (!s.under || head < s.from) continue
+      const m = metalOf(lens, boardId, s.hole), dead = stuck && s === story.way.at(-1), a = Math.min(1, (head - s.from) / (SPEED * 160))
+      c.save(); c.globalAlpha = a; c.shadowColor = dead ? RED : `rgba(${AMBER},.9)`; c.shadowBlur = 20 * this.dpr * this.fit.scale
+      c.beginPath(); trail(c, m.outline); c.closePath(); c.fillStyle = dead ? 'rgba(255,90,77,.5)' : `rgba(${AMBER},.5)`; c.fill(); c.shadowBlur = 0
+      c.lineWidth = pitch * 0.05; c.strokeStyle = dead ? '#ffb1a9' : '#ffe3a0'; c.stroke(); c.beginPath(); m.springs.forEach(p => trail(c, p)); c.lineWidth = pitch * 0.05; c.strokeStyle = dead ? 'rgba(255,214,208,.8)' : 'rgba(255,240,205,.85)'; c.stroke(); c.restore()
+    }
+  }
+
+  // An open circuit carries nothing: once the way ends, the beads stop and fade.
+  current(story, head, stuck, now, under) {
+    const { ctx: c, fit, path = story.path } = this, fade = stuck ? Math.max(0, 1 - (head - path.total) / (SPEED * 700)) : 1, width = Math.max(3.2 / fit.scale, this.pitch * 0.085)
+    for (const s of story.way) {
+      if (Boolean(s.under) !== under || head <= s.from) continue
+      const line = piece(path, s.from, Math.min(s.to, head)); if (!line.length) continue
+      c.save(); if (s.behind) { c.beginPath(); c.rect(0, 0, ...this.size); trail(c, s.behind); c.closePath(); c.clip('evenodd') }
+      c.globalAlpha = under ? 0.55 : 0.4 + 0.45 * fade; c.strokeStyle = `rgb(${AMBER})`; c.lineWidth = width; if (!under) { c.shadowColor = `rgba(${AMBER},.9)`; c.shadowBlur = 9 * this.dpr * fit.scale }
+      c.beginPath(); trail(c, line); c.stroke(); c.restore()
+    }
+    if (fade > 0 && this.still !== 'making') this.beads(story, head, fade, now, under)
+  }
+
+  beads(story, head, fade, now, under = null) {
+    const { ctx: c, path = story.path } = this, r = Math.max(3.2 / this.fit.scale, this.pitch * 0.085) * 0.62
+    c.fillStyle = `rgba(255,250,228,${fade})`; c.beginPath()
+    for (let s = (this.calm ? 0 : now * DRIFT) % GAP; s < Math.min(head, path.total); s += GAP) {
+      const on = story.way.find(q => s >= q.from && s < q.to); if (!on || (under !== null && Boolean(on.under) !== under)) continue
+      const at = pointAt(path, s); if (on.behind && within(on.behind, at)) continue
+      c.moveTo(at[0] + r, at[1]); c.arc(at[0], at[1], r, 0, 7)
+    }
+    c.fill()
+  }
+
+  light({ lamp }, a, now) {
+    const { ctx: c } = this, [x, y] = lamp.at, r = lamp.size, k = a * (this.calm ? 1 : 0.96 + 0.04 * Math.sin(now / 90))
+    c.save(); c.globalCompositeOperation = 'lighter'
+    for (const [size, stops] of [[r * 4.6, [[0, `rgba(255,70,48,${0.62 * k})`], [0.35, `rgba(255,50,34,${0.26 * k})`], [1, 'rgba(255,40,30,0)']]], [r * 1.25, [[0, `rgba(255,214,190,${0.95 * k})`], [0.4, `rgba(255,120,92,${0.6 * k})`], [1, 'rgba(255,70,50,0)']]]]) {
+      const g = c.createRadialGradient(x, y, 0, x, y, size); stops.forEach(s => g.addColorStop(...s)); c.fillStyle = g; c.beginPath(); c.arc(x, y, size, 0, 7); c.fill()
+    }
+    c.restore()
+  }
+
+  // Where it stops, where the leg belongs, and the strip that waits there.
+  rings({ fix, stopsAt }, a) {
+    const { ctx: c, lens, pitch, fit } = this, thick = Math.max(3 / fit.scale, pitch * 0.07)
+    const ring = (id, color, r, dash) => { const [x, y] = lens.hole(id); c.save(); c.globalAlpha = a; c.strokeStyle = color; c.lineWidth = thick; c.setLineDash(dash); c.shadowColor = 'rgba(4,12,22,.9)'; c.shadowBlur = 6 * this.dpr; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); c.restore() }
+    if (fix?.to) { const m = metalOf(lens, this.boardId, fix.to); c.save(); c.globalAlpha = a; c.strokeStyle = GREEN; c.lineWidth = thick * 0.7; c.setLineDash([pitch * 0.2, pitch * 0.16]); c.beginPath(); trail(c, m.outline); c.closePath(); c.stroke(); c.restore() }
+    ring(stopsAt, RED, pitch * (0.52 + 0.5 * (1 - a) ** 2), []); if (fix?.to) ring(fix.to, GREEN, pitch * 0.46, [pitch * 0.2, pitch * 0.16])
+  }
+
+  // Row numbers in the groove, beside the strips the text talks about.
+  rowNames(story, a) {
+    const { ctx: c, lens, pitch } = this; c.save(); c.globalAlpha = a; c.font = `740 ${Math.round(pitch * 0.66)}px "Atkinson Hyperlegible Next Variable", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'
+    for (const { hole, tone } of story.rows || []) { const [u] = lens.place(hole), [x, y] = lens.at(u, 5.42, 0.3); c.fillStyle = tone === 'wrong' ? '#ff8f85' : tone === 'right' ? GREEN : '#ffdf95'; c.fillText(hole.replace(/^\D+/, ''), x, y) }
+    c.restore()
+  }
+}

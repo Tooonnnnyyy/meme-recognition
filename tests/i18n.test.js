@@ -70,6 +70,7 @@ const ALLOWED = /^(?:Usability Lab|Usability Copilot|Figma|SUS|SEQ|UMUX-Lite|CSV
 const SCREENS = [
   ...readdirSync('src/lab').filter(name => name.endsWith('.jsx')).map(name => join('src/lab', name)),
   ...readdirSync('src/research').filter(name => name.endsWith('.jsx')).map(name => join('src/research', name)),
+  ...readdirSync('src/breadboard').filter(name => name.endsWith('.jsx')).map(name => join('src/breadboard', name)),
   'src/main.jsx', 'src/Lookalike.jsx', 'src/ThemeToggle.jsx', 'src/i18n/react.jsx',
 ]
 const stripComments = source => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1').replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '')

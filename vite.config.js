@@ -16,9 +16,9 @@ const devStyleCsp = {
 export default defineConfig({
   base: process.env.VITE_BASE || '/',
   plugins: [devStyleCsp],
-  // Three pages: the meme studio, the participant runtime (research.html) and
-  // the researcher workspace (lab.html).
-  build: { rollupOptions: { input: { main: 'index.html', research: 'research.html', lab: 'lab.html' } } },
+  // Four pages: the meme studio, the participant runtime (research.html), the
+  // researcher workspace (lab.html) and the breadboard X-ray (breadboard.html).
+  build: { rollupOptions: { input: { main: 'index.html', research: 'research.html', lab: 'lab.html', breadboard: 'breadboard.html' } } },
   // The vision worker is a module worker (MediaPipe loads its ES-module WASM
   // runtime inside it), so it is bundled as ES rather than the default IIFE.
   worker: { format: 'es' },
