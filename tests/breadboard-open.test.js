@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { imageFrom } from '../src/breadboard/photo/image.js'
 import { readInBackground } from '../src/breadboard/photo/open.js'
 import { view } from './helpers/draw-board.js'
 
@@ -22,4 +23,12 @@ test('a step that fails after the board was found is no missing board; one that 
 
 test('when neither the worker nor its stand-in arrives over the network, the page is told so', async () => {
   const heard = [], script = {}; withWorker(script, () => readInBackground([], n => heard.push(n), null, () => Promise.reject(new Error('offline')))); script.worker.onerror({ preventDefault() {} }); await new Promise(r => setTimeout(r, 5)); assert.deepEqual(heard, [{ broken: true }]); assert.ok(script.ended)
+})
+
+test('the pixels of our own photos can be read in a closed frame too, and a photo somebody opens needs no permission', async () => {
+  const was = globalThis.Image; globalThis.Image = class { decode() { this.asked = [this.src, this.crossOrigin]; return Promise.resolve() } }
+  try {
+    assert.deepEqual((await imageFrom('./assets/sample.webp')).asked, ['./assets/sample.webp', 'anonymous'])
+    assert.deepEqual((await imageFrom('blob:null/1f')).asked, ['blob:null/1f', undefined])
+  } finally { globalThis.Image = was }
 })

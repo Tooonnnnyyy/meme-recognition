@@ -8,15 +8,15 @@ import photoMovedUrl from './photo/front/photo-moved.webp'
 import partsUrl from './photo/front/parts.webp'
 import partsMovedUrl from './photo/front/parts-moved.webp'
 import { Credit } from './Credit.jsx'
+import { imageFrom } from './photo/image.js'
 import { useT } from '../i18n/react.jsx'
 
 const lens = makeLens(data), stories = { good: frontStory(lens, data, false), bad: frontStory(lens, data, true) }
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
-const fetchImage = src => { const image = new Image(); image.src = src; return image.decode().then(() => image) }
 
 // The second photo is the first one with a small piece replaced, so only one is loaded.
 async function pictures() {
-  const [photo, moved, parts, partsMoved] = await Promise.all([photoUrl, photoMovedUrl, partsUrl, partsMovedUrl].map(fetchImage)), [w, h] = data.size, [x, y, r, b] = data.box
+  const [photo, moved, parts, partsMoved] = await Promise.all([photoUrl, photoMovedUrl, partsUrl, partsMovedUrl].map(imageFrom)), [w, h] = data.size, [x, y, r, b] = data.box
   const sheet = (base, patch) => { const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), c = canvas.getContext('2d'); c.drawImage(base, 0, 0); if (patch) { c.clearRect(x, y, r - x, b - y); c.drawImage(patch, x, y) } return canvas }
   return { good: { picture: sheet(photo), cut: sheet(parts) }, bad: { picture: sheet(photo, moved), cut: sheet(parts, partsMoved) } }
 }
