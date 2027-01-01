@@ -46,11 +46,16 @@ function run(layer, x, w, h, last) {
   return { x: out, w: W, h: H }
 }
 
+// The bare numbers of the last layer: one list per cell, before anything is made of them.
+export function runModel(model, x, w, h) {
+  let now = { x, w, h }
+  model.layers.forEach((layer, k) => { now = run(layer, now.x, now.w, now.h, k === model.layers.length - 1) })
+  return now
+}
+
 // features: height x width x 4. Returns one list of class shares per 16 x 16 cell.
 export function readCells(model, features, width, height) {
-  let now = { x: features, w: width, h: height }
-  model.layers.forEach((layer, k) => { now = run(layer, now.x, now.w, now.h, k === model.layers.length - 1) })
-  const n = model.classes.length, { x } = now
+  const n = model.classes.length, { x } = runModel(model, features, width, height)
   for (let i = 0; i < x.length; i += n) {
     let top = -Infinity, sum = 0
     for (let c = 0; c < n; c++) top = Math.max(top, x[i + c])

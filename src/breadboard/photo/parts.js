@@ -1,7 +1,7 @@
 // Cuts the parts out of a photo of a breadboard without knowing what they are. A board
 // repeats itself from hole to hole: whatever differs from the same spot at the
 // neighbouring holes was put there by a person.
-import { BOARDS, LAST_V } from '../core/board.js'
+import { LAST_V, kindOf } from '../core/board.js'
 import { invert, solve } from '../vision/homography.js'
 
 const Q = 12                                // samples from one hole to the next
@@ -12,7 +12,7 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 
 // How much every spot of the flattened board looks like a part: 0 to 1.
 function difference(frame, lens, { boardId, rails }) {
-  const { columns, railGroups } = BOARDS[boardId], edge = side => (railGroups ? (rails?.[side]?.near ?? 2.8) + 2 : 1.5), u0 = -1.1, v0 = -edge('top'), W = Math.round((columns + 1.2) * Q), Hh = Math.round((LAST_V + edge('top') + edge('bottom')) * Q)
+  const { columns, railGroups } = kindOf(boardId), edge = side => (railGroups ? (rails?.[side]?.near ?? 2.8) + 2 : 1.5), u0 = -1.1, v0 = -edge('top'), W = Math.round((columns + 1.2) * Q), Hh = Math.round((LAST_V + edge('top') + edge('bottom')) * Q)
   const { data, width: w, height: h } = frame, tone = [0, 1, 2].map(() => new Float32Array(W * Hh).fill(NaN))
   for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
     const [x, y] = lens.at(u0 + (i + 0.5) / Q, v0 + (j + 0.5) / Q), a = Math.floor(x - 0.5), b = Math.floor(y - 0.5); if (!(a >= 0 && b >= 0 && a < w - 1 && b < h - 1)) continue
@@ -101,5 +101,5 @@ export function cutOut(frame, lens, seen, beside = 0.8) {
   return out
 }
 
-export const boardOutline = (lens, { boardId, rails }) => { const { columns, railGroups } = BOARDS[boardId], e = side => (railGroups ? (rails?.[side]?.near ?? 2.8) + 2 : 1.5); return [[-1.2, -e('top')], [columns + 0.2, -e('top')], [columns + 0.2, LAST_V + e('bottom')], [-1.2, LAST_V + e('bottom')]].map(p => lens.at(...p)) }
+export const boardOutline = (lens, { boardId, rails }) => { const { columns, railGroups } = kindOf(boardId), e = side => (railGroups ? (rails?.[side]?.near ?? 2.8) + 2 : 1.5); return [[-1.2, -e('top')], [columns + 0.2, -e('top')], [columns + 0.2, LAST_V + e('bottom')], [-1.2, LAST_V + e('bottom')]].map(p => lens.at(...p)) }
 

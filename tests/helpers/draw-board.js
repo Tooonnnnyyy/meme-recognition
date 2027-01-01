@@ -5,8 +5,16 @@ import { BOARDS } from '../../src/breadboard/core/board.js'
 
 const ROWS = new Set([0, 1, 2, 3, 4, 7, 8, 9, 10, 11])
 
+// Digits of 5 x 7 dots, a row of dots per number.
+const DOTS = { 0: [14, 17, 17, 17, 17, 17, 14], 1: [4, 12, 4, 4, 4, 4, 14], 2: [14, 17, 1, 6, 8, 16, 31], 3: [14, 17, 1, 6, 1, 17, 14], 4: [2, 6, 10, 18, 31, 2, 2], 5: [31, 16, 30, 1, 1, 17, 14], 6: [14, 16, 16, 30, 17, 17, 14], 7: [31, 1, 2, 4, 4, 8, 8], 8: [14, 17, 17, 14, 17, 17, 14], 9: [14, 17, 17, 15, 1, 1, 14] }
+// Is there ink at (a, b) of the number `text`, in hole distances from its middle? a runs the way it is read, b down.
+function inked(text, a, b) {
+  const high = 0.52, wide = 0.27, gap = 0.05, x = a + (text.length * (wide + gap) - gap) / 2, k = Math.floor(x / (wide + gap)), p = (x - k * (wide + gap)) / wide * 5, q = (b + high / 2) / high * 7
+  return k >= 0 && k < text.length && p >= 0 && p < 5 && q >= 0 && q < 7 && Boolean(DOTS[text[k]][Math.floor(q)] >> (4 - Math.floor(p)) & 1)
+}
+
 // H maps board (u, v) to pixels. Column 1 is at u = 0, row j at v = 0.
-export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near = 2.8, phase, redOutside = { top: false, bottom: true }, covered = () => false, print = 0, printed = [-1, 6], grain = 0, bend = 0 }) {
+export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near = 2.8, phase, redOutside = { top: false, bottom: true }, covered = () => false, print = 0, printed = [-1, 6], numbers = null, grain = 0, bend = 0 }) {
   const { columns, railGroups, railStart } = BOARDS[boardId], start = phase ?? railStart, back = invert(H)
   const data = new Uint8ClampedArray(width * height * 4).fill(255)
   const rail = (u, v) => {
@@ -33,6 +41,12 @@ export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near
       c = rail(u, v) || c
       // Small grey numbers beside the strip, as most makers print them.
       if (print && i >= 0 && i < columns && printed.includes(j) && Math.abs(u - i) < 0.16 && Math.abs(v - j) < 0.2) c = [print, print, print]
+      // Row numbers as digits: numbers({ row, side }) says what stands beside a hole, read and down which way.
+      if (numbers) for (const [side, edge] of [['top', -0.95], ['bottom', 11.95]]) {
+        if (Math.abs(v - edge) > 0.6) continue
+        const said = i >= 0 && i < columns && numbers({ row: i + 1, side }); if (!said) continue
+        const a = (u - i) * said.read[0] + (v - edge) * said.read[1], b = (u - i) * said.down[0] + (v - edge) * said.down[1]; if (inked(said.text, a, b)) c = [60, 60, 64]
+      }
       if (covered(u, v)) c = [30, 110, 70]
     }
     data.set(c, (y * width + x) * 4)

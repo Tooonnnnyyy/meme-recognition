@@ -50,7 +50,7 @@ export function Puzzle({ head, onOwn }) {
     {head}
     <section className="sheet" ref={sheet} aria-live="polite">
       <p className="sheet-head"><span>{t(`breadboard.lesson.${plan.id}`)}</span>{saved.solved > 0 && <span>{t('breadboard.count.solved', { count: saved.solved })}</span>}</p>
-      <Say t={t} d={d} parts={parts} first={first} wrong={builtWrong(fault)} asked={asked} short={view.short} xray={xray} told={told} hasButton={hasButton} />
+      <Say t={t} d={d} parts={parts} first={first} wrong={builtWrong(fault)} asked={asked} short={view.short} burn={view.burn} xray={xray} told={told} hasButton={hasButton} />
       <div className="actions">
         <Next t={t} d={d} xray={xray} told={told} onXray={() => setXray(true)} onTell={tell} onFix={() => setParts(applyFix(parts, d.fix))} onNext={() => begin(n + 1, xray)} />
         <button onClick={onOwn}>{t('breadboard.own')}</button>
@@ -61,8 +61,8 @@ export function Puzzle({ head, onOwn }) {
   </>
 }
 
-function Say({ t, d, parts, first, wrong, asked, short, xray, told, hasButton }) {
-  if (short) { return <><h1>{t('breadboard.short.title')}</h1><p>{t('breadboard.short.detail')}</p></> }
+function Say({ t, d, parts, first, wrong, asked, short, burn, xray, told, hasButton }) {
+  if (short || burn) { const key = short ? 'short' : 'burn'; return <><h1>{t(`breadboard.${key}.title`)}</h1><p>{t(`breadboard.${key}.detail`)}</p></> }
   if (d.works) { return <Solved t={t} d={d} parts={parts} first={first} wrong={wrong} hasButton={hasButton} xray={xray} /> }
   if (!xray) { return <><h1>{t(`breadboard.${asked.key}`, { color: asked.color && t(`breadboard.color.${asked.color}`) })}</h1><p>{t('breadboard.ask.hint')}</p></> }
   if (told && d.fix) { return <Answer t={t} d={d} parts={parts} /> }
@@ -81,7 +81,7 @@ function Next({ t, d, xray, told, onXray, onTell, onFix, onNext }) {
 function Way({ t, d, parts, last = null }) {
   const rows = d.story.path.map(l => ({ ...l, part: parts.find(p => p.id === l.part), ok: true }))
   if (last && !rows.some(r => r.part === last.part)) rows.push(last)
-  return <ol className="way">{rows.map(({ part, from, to, ok }, k) => <li key={k} className={ok ? 'ok' : 'bad'}><i className={`dot ${part.color || part.type}`} /><span>{partName(t, part)}</span><b>{placeTag(from)}</b><b>{placeTag(to)}</b></li>)}</ol>
+  return <ol className="way">{rows.map(({ part, from, to, ok }, k) => <li key={k} className={ok ? 'ok' : 'bad'}><i className={`dot ${part.color || part.type}`} /><span>{partName(t, part)}</span><b>{placeTag(t, from)}</b><b>{placeTag(t, to)}</b></li>)}</ol>
 }
 
 function Stops({ t, d, parts }) {
@@ -92,7 +92,7 @@ function Stops({ t, d, parts }) {
 function Answer({ t, d, parts }) {
   const { fix } = d, part = parts.find(p => p.id === fix.part), other = part.ends.find(e => e !== fix.from)
   return <><h1>{t(fix.kind === 'turn' ? 'breadboard.turn.title' : 'breadboard.move.title', { part: partName(t, part) })}</h1>
-    {fix.kind === 'move' ? <p className="move"><del>{placeTag(fix.from)}</del><svg viewBox="0 0 48 24" aria-hidden="true"><path d="M2 12h40M33 3l10 9-10 9" /></svg><ins>{placeTag(fix.to)}</ins></p> : <p className="turned">{t('breadboard.turn.detail', { hole: part.ends[1] })}</p>}
+    {fix.kind === 'move' ? <p className="move"><del>{placeTag(t, fix.from)}</del><svg viewBox="0 0 48 24" aria-hidden="true"><path d="M2 12h40M33 3l10 9-10 9" /></svg><ins>{placeTag(t, fix.to)}</ins></p> : <p className="turned">{t('breadboard.turn.detail', { hole: part.ends[1] })}</p>}
     <p>{whyWrong(t, fix, parts)}</p><Way t={t} d={d} parts={parts} last={{ part, from: fix.from || part.ends[0], to: other, ok: false }} /></>
 }
 

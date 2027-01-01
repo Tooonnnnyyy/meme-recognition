@@ -42,6 +42,28 @@ test('a short circuit shows the strip that joins both wires and no lamp', () => 
 test('every verdict has a picture', () => {
   const ok = { signal: 'a10', 'resistor-1': 'c10', 'resistor-2': 'c15', long: 'd15', short: 'd16', ground: 'a16' }
   for (const marks of [ok, { ...ok, 'resistor-2': 'c14' }, { ...ok, long: 'd16', short: 'd15' }, { ...ok, signal: 'a11' }, { ...ok, 'resistor-2': 'd10' }, { ...ok, ground: 'j16' }, { ...ok, signal: 'a30', ground: 'j1' }]) {
-    const v = verdictOf(marks), story = storyFor(lens, 'half', v); assert.ok(story.path.total > 0, JSON.stringify(marks)); assert.equal(story.lit, v.kind === 'works'); if (!story.lit && !story.short) assert.ok(story.stopsAt, `${v.kind} ${JSON.stringify(marks)}`)
+    const v = verdictOf(marks), story = storyFor(lens, 'half', v); assert.ok(story.path.total > 0, JSON.stringify(marks)); assert.equal(story.lit, v.kind === 'works'); if (!story.lit && !story.short && !story.round) assert.ok(story.stopsAt, `${v.kind} ${JSON.stringify(marks)}`)
   }
+})
+
+test('a lamp that would burn is drawn as an alarm, not as a light', () => {
+  const v = verdictOf({ signal: 'a20', 'resistor-1': 'b20', 'resistor-2': 'b25', long: 'd20', short: 'd21', ground: 'a21' }), story = storyFor(lens, 'half', v)
+  assert.equal(story.lit, false); assert.equal(story.short, true); assert.deepEqual(story.way.filter(s => s.part).map(s => s.part), ['wire-1', 'lamp', 'wire-2']); assert.deepEqual(story.rings.map(r => [r.hole, r.tone]), [[v.from, 'wrong'], [v.to, 'right']])
+  // The same board in the words of the practice page.
+  const d = diagnose(one, v.d.parts, { boardId: 'half' }); assert.equal(storyOn(lens, 'half', d).lit, false)
+})
+
+test('a lamp with both legs in one strip: the current goes round without it', () => {
+  const v = verdictOf({ signal: 'a20', 'resistor-1': 'c20', 'resistor-2': 'c25', long: 'd25', short: 'e25', ground: 'a25' }), story = storyFor(lens, 'half', v)
+  assert.equal(story.lit, false); assert.equal(story.short, false); assert.equal(story.round, true); assert.equal(story.stopsAt, null); assert.deepEqual(story.way.filter(s => s.part).map(s => s.part), ['wire-1', 'resistor', 'wire-2']); assert.equal(story.rings[0].hole, v.from)
+})
+
+test('a lamp the wrong way round stops the current at its leg', () => {
+  const v = verdictOf({ signal: 'a10', 'resistor-1': 'c10', 'resistor-2': 'c15', long: 'd16', short: 'd15', ground: 'a16' }), story = storyFor(lens, 'half', v); assert.equal(v.kind, 'turn'); assert.equal(story.stopsAt, 'd15'); assert.deepEqual(story.way.filter(s => s.part).map(s => s.part), ['wire-1', 'resistor']); assert.deepEqual(story.rings.map(r => r.hole).sort(), ['d15', 'd16'])
+})
+
+test('two rails side by side: each name stands on its own side of the two holes', () => {
+  const v = verdictOf({ signal: 'a10', 'resistor-1': 'b10', 'resistor-2': 'b14', long: 'c14', short: 'B-12', ground: 'B+12' }), story = storyFor(lens, 'half', v, { nameOf: h => (h[1] === '-' ? 'blue' : h[1] === '+' ? 'red' : h) })
+  assert.equal(v.reason, 'other-rail'); const [wrong, right] = ['wrong', 'right'].map(tone => story.names.find(n => n.tone === tone)); assert.deepEqual([wrong.text, right.text].sort(), ['blue', 'red'])
+  const pitch = lens.pitch(...lens.place('B-12')); assert.ok(Math.abs(wrong.at[0] - right.at[0]) > 2.5 * pitch, `${wrong.at} ${right.at}`)
 })

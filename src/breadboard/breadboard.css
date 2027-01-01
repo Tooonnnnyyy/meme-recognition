@@ -67,10 +67,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .wire-end i { position: absolute; top: -14px; font-style: normal; font-size: 15px; line-height: 1; font-weight: 640; white-space: nowrap; color: #fff; background: rgba(9, 24, 40, .82); padding: 6px 9px; border-radius: 3px; }
 .wire-end i { left: 22px; }
 
-.note { height: 196px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 40px; align-content: space-between; padding: 22px 32px 14px; }
+.note { min-height: 196px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 40px; align-content: space-between; padding: 22px 32px 14px; }
 .note h1 { font-size: 40px; line-height: 1.15; font-weight: 740; letter-spacing: -.016em; }
 .note h1:lang(zh) { letter-spacing: 0; }
-.note .say p { margin-top: 8px; max-width: 44em; font-size: 18px; text-wrap: pretty; }
+.note h1.long { font-size: 31px; line-height: 1.2; } .note h1.long + p { font-size: 17px; }
+.note .say p { margin-top: 8px; max-width: 52em; font-size: 18px; text-wrap: pretty; }
 .note .say small { font-size: 15px; color: var(--soft); }
 .note .actions { margin: 4px 0 0; grid-auto-flow: column; align-self: start; }
 .note .actions button { min-height: 52px; padding: 10px 24px; font-size: 18px; }
@@ -84,7 +85,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .only-read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .photo { position: relative; min-height: 0; overflow: hidden; background: #18251f; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .photo.aim { cursor: crosshair; }
-.photo:focus-visible { outline-offset: -4px; }
+.photo:focus-visible { outline: 0; } .photo:focus-visible::after { content: ""; position: absolute; inset: 0; border: 4px solid var(--amber); pointer-events: none; }
 .photo > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .glass { position: absolute; left: 0; top: 0; width: 200px; height: 200px; border-radius: 50%; overflow: hidden; pointer-events: none; visibility: hidden; box-shadow: 0 0 0 4px #fff, 0 10px 30px rgba(4, 14, 24, .55); }
 .glass.on { visibility: visible; }
@@ -102,8 +103,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .check .note { grid-template-columns: minmax(0, 1fr) auto auto; }
 .check .note .say { grid-column: 1; grid-row: 1; } .check .note .actions { grid-column: 3; grid-row: 1; }
 .proof { grid-column: 2; grid-row: 1; width: 112px; height: 112px; margin: -10px 0 -6px; border-radius: 50%; }
-.actions button[aria-pressed="true"] { background: #e6efec; }
-.tries { padding-left: 1.3em; margin-top: 6px; font-size: 17px; }
+.actions button[aria-pressed="true"], .actions button[aria-pressed="true"]:hover { background: #d3e6df; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.actions button[aria-pressed="false"]:hover { background: none; text-decoration: underline; text-underline-offset: 4px; }
+.actions .main:disabled { background: #e6efec; color: var(--soft); border-color: transparent; cursor: default; }
+.tries { padding-left: 1.3em; margin-top: 6px; font-size: 16px; } .tries:has(li:nth-child(4)) { columns: 2; column-gap: 40px; } .tries li { break-inside: avoid; }
 .trail { display: flex; align-items: center; gap: 22px; min-width: 0; }
 .trail ol { list-style: none; display: flex; padding: 0; }
 .trail li { position: relative; }
@@ -115,11 +118,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .trail li.done button, .trail li.hidden button { border-color: var(--ink); } .trail li.now button { border-color: var(--ink); background: var(--amber); color: var(--ink); }
 .plain { border: 0; background: none; padding: 8px 0; font-size: 14px; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 
+@media (max-width: 1360px) {
+  .check .note { column-gap: 28px; } .check .note h1 { font-size: 34px; } .check .note h1.long { font-size: 27px; } .check .note .actions button { min-height: 46px; padding: 8px 18px; font-size: 17px; }
+}
+@media (max-width: 1150px) {
+  .check .note .actions { grid-auto-flow: row; grid-template-columns: auto auto; } .check .note .actions .main { grid-column: 1 / -1; }
+}
 @media (max-width: 860px) {
   .pair { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 4px; }
   .letter { width: 44px; height: 44px; font-size: 26px; }
   .wire-end i { font-size: 13px; padding: 5px 7px; top: -12px; } .wire-end i { left: 14px; }
-  .note { grid-template-columns: 1fr; height: 306px; padding: 16px 18px 10px; row-gap: 12px; }
+  .note { grid-template-columns: 1fr; min-height: 306px; padding: 16px 18px 10px; row-gap: 12px; }
   .note h1 { font-size: 29px; } .note .say p { font-size: 16px; margin-top: 6px; } .note .say small { display: block; font-size: 14px; }
   .note .actions { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } .note .actions button { font-size: 16px; padding: 8px 10px; min-height: 48px; } .note .actions button:only-child { grid-column: 1 / -1; }
   .note footer { margin-top: 0; gap: 4px 12px; flex-wrap: wrap; } .credit { font-size: 12px; text-align: left; }
@@ -128,12 +137,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .sheet h1 { font-size: 23px; } .sheet-head { margin-bottom: 12px; padding-bottom: 8px; }
   .move { font-size: 48px; } .actions { margin-top: 16px; grid-template-columns: 1fr 1fr; } .actions button { padding: 8px 10px; line-height: 1.25; }
   .lamp-switch { bottom: auto; left: auto; right: 16px; top: 56px; min-height: 40px; padding: 6px 14px; }
-  .check .note { grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; height: auto; min-height: 330px; } .check .note .actions { grid-column: 1 / -1; grid-row: 2; }
-  .check .note h1 { font-size: 26px; } .proof { width: 96px; height: 96px; margin: 0; } .check .note .actions button:nth-child(3):last-child { grid-column: 1 / -1; } .check .note .back:nth-child(3) { display: none; }
+  .check .note { grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; min-height: 366px; } .check .note .actions { grid-column: 1 / -1; grid-row: 2; grid-template-columns: 1fr 1fr; } .check .note .actions .main { grid-column: auto; }
+  .check .note h1 { font-size: 26px; } .check .note h1.long { font-size: 23px; } .note h1.long + p { font-size: 15px; } .check .note .actions button { padding: 8px 10px; min-height: 48px; font-size: 16px; } .proof { width: 96px; height: 96px; margin: 0; } .check .note .actions button:nth-child(3):last-child { grid-column: 1 / -1; }
   .trail { display: contents; } .trail ol { order: -1; width: 100%; justify-content: space-between; } .trail .plain { margin-left: auto; font-size: 13px; }
   .check .note footer { gap: 6px 10px; } .check .note .top { gap: 6px; } .check .note .top a { font-size: 16px; } .check .note .lang-toggle button { min-width: 34px; padding: 0 6px; font-size: 13px; }
   .trail li button { flex-direction: column; align-items: center; gap: 0; height: 42px; margin: 0; padding: 3px 4px; font-size: 12px; line-height: 16px; min-width: 51px; } .trail li + li::before { display: none; } .trail li b { font-size: 15px; } .trail li b:empty { display: block; height: 16px; }
-  .tries { font-size: 15px; } .sample i { width: 38px; height: 38px; }
+  .tries { font-size: 15px; } .tries:has(li:nth-child(4)) { columns: 1; } .sample i { width: 38px; height: 38px; }
+  .check .note .ask { display: flex; flex-wrap: wrap; } .check .note .ask button { flex: 1 1 28%; padding: 6px; line-height: 1.2; } .check .note .ask .sure { flex-basis: 100%; }
 }
 @media (max-width: 380px) { .check .note .top a { display: none; } }
 
@@ -142,8 +152,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .front, .front.check { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) 316px; }
   .pair { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
   .note, .check .note { grid-template-columns: minmax(0, 1fr) auto; height: 100%; min-height: 0; overflow-y: auto; padding: 14px 16px 10px; row-gap: 10px; }
-  .note h1, .check .note h1 { font-size: 23px; } .note .say p { font-size: 15px; } .note .actions, .check .note .actions { grid-column: 1 / -1; grid-row: 2; grid-auto-flow: row; grid-template-columns: 1fr 1fr; margin: 0; }
+  .note h1, .check .note h1, .check .note h1.long { font-size: 23px; } .note .say p { font-size: 15px; } .note .actions, .check .note .actions { grid-column: 1 / -1; grid-row: 2; grid-auto-flow: row; grid-template-columns: 1fr 1fr; margin: 0; }
   .note .say { grid-column: 1; } .note .actions button { font-size: 15px; min-height: 44px; padding: 6px 8px; } .proof { width: 84px; height: 84px; }
   .trail { display: contents; } .trail ol { order: -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; } .trail li button { width: 100%; height: 30px; margin: 0; padding: 0 8px; flex-direction: row; justify-content: space-between; line-height: 27px; font-size: 12px; } .trail li b { font-size: 14px; } .trail li + li::before { display: none; }
-  .note footer { flex-wrap: wrap; gap: 4px 10px; margin-top: 0; }
+  .note footer { flex-wrap: wrap; gap: 4px 10px; margin-top: 0; } .tries:has(li:nth-child(4)) { columns: 1; }
+  .check .note .ask { display: flex; flex-wrap: wrap; } .check .note .ask button { flex: 1 1 28%; } .check .note .ask .sure { flex-basis: 100%; }
 }

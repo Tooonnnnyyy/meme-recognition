@@ -58,6 +58,14 @@ export class PhotoView {
   }
   // Moves in on a part of the picture.
   approach(keep) { this.keep = keep; if (!this.css) return; this.still = null; this.glide = { from: this.fit, to: fitPicture(this.size, keep, ...this.css, this.whole), at: performance.now() - (this.calm ? 1e6 : 0) }; this.kick() }
+  // Ends the way there at once. Returns how many pixels of the window the picture under p still had to go.
+  arrive(p) {
+    if (!this.glide) return 0
+    const was = this.back(p); this.fit = this.glide.to; this.glide = null; this.draw(performance.now()); this.onFit?.(); const { x, y } = this.spot(was); return Math.hypot(x - p[0], y - p[1])
+  }
+  // Back to the part it shows by itself; has somebody moved in on it?
+  home() { if (this.css && this.zoomed()) this.approach(this.keep) }
+  zoomed() { return this.fit.scale > fitPicture(this.size, this.keep, ...this.css, this.whole).scale * 1.05 }
   // Closer or further round a point of the window, and along with two fingers.
   zoom(by, [x, y], [dx, dy] = [0, 0]) { this.still = this.glide = null; this.fit = zoomPicture(this.fit, this.size, this.css, by, [x, y], [dx, dy]); this.draw(performance.now()); this.onFit?.(); this.kick() }
   back([x, y]) { return [(x - this.fit.x) / this.fit.scale, (y - this.fit.y) / this.fit.scale] }
@@ -74,7 +82,7 @@ export class PhotoView {
     const { ctx: c, fit: f, dpr: d, story, size: [w, h], pitch } = this
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.canvas.width, this.canvas.height); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); c.lineJoin = c.lineCap = 'round'
     const over = this.began !== null && story ? (now - this.started) * SPEED - story.path.total : -1
-    if (over > 1300 && !this.fade && !this.calm) { if (!this.still) this.keep_(now); if (this.still !== 'making') { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.still, 0, 0); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); if (story.lit || story.short) this.beads(story, story.path.total, 1, now); if (story.lit) this.light(story, 1, now); return story.lit || story.short } }
+    if (over > 1300 && !this.fade && !this.calm) { if (!this.still) this.keep_(now); if (this.still !== 'making') { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.still, 0, 0); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); const goes = story.lit || story.round; if (goes) this.beads(story, story.path.total, 1, now); if (story.lit) this.light(story, 1, now); return goes } }
     const age = this.fade ? (now - this.fade.at) / 320 : 1, old = age < 1 ? this.fade : null; if (age >= 1) this.fade = null
     const both = (now_, before) => { if (old && before) { c.drawImage(before, 0, 0, w, h); c.globalAlpha = age; c.drawImage(now_, 0, 0, w, h); c.globalAlpha = 1 } else c.drawImage(now_, 0, 0, w, h) }
     both(this.sharp && f.scale * d > 1 ? this.sharp : this.picture, old?.picture)
@@ -94,7 +102,7 @@ export class PhotoView {
     if (stuck) this.rings(story, Math.min(1, (head - end) / (SPEED * 260)))
     if (story && head >= 0 && (story.lit ? on : stuck)) this.names(story, Math.min(1, (head - (story.lit ? lampAt.to : end)) / (SPEED * 260) + (story.lit ? 1 : 0)))
     if (story && !this.settled && head >= (story.lit ? (lampAt?.to ?? end) : end)) { this.settled = true; queueMicrotask(() => this.onSettled?.(story)) }
-    return Boolean(this.glide) || Boolean(!this.calm && (old || (this.began !== null && (t < 1 || (story && (head < end || story.lit || story.short || head < end + 1200))))))
+    return Boolean(this.glide) || Boolean(!this.calm && (old || (this.began !== null && (t < 1 || (story && (head < end || story.lit || story.round || head < end + 1200))))))
   }
 
   // A copy of the finished picture without what keeps moving.
@@ -112,7 +120,7 @@ export class PhotoView {
     const { ctx: c, lens, boardId, pitch } = this
     for (const s of story.way) {
       if (!s.under || head < s.from) continue
-      const m = metalOf(lens, boardId, s.hole), dead = story.short || (stuck && !story.ask && s === story.way.at(-1)), a = Math.min(1, (head - s.from) / (SPEED * 160))
+      const m = metalOf(lens, boardId, s.hole), dead = story.short || (stuck && !story.ask && !story.round && s === story.way.at(-1)), a = Math.min(1, (head - s.from) / (SPEED * 160))
       c.save(); c.globalAlpha = a; c.shadowColor = dead ? RED : `rgba(${AMBER},.9)`; c.shadowBlur = 20 * this.dpr * this.fit.scale
       c.beginPath(); trail(c, m.outline); c.closePath(); c.fillStyle = dead ? 'rgba(255,90,77,.5)' : `rgba(${AMBER},.5)`; c.fill(); c.shadowBlur = 0
       c.lineWidth = pitch * 0.05; c.strokeStyle = dead ? '#ffb1a9' : '#ffe3a0'; c.stroke(); c.beginPath(); m.springs.forEach(p => trail(c, p)); c.lineWidth = pitch * 0.05; c.strokeStyle = dead ? 'rgba(255,214,208,.8)' : 'rgba(255,240,205,.85)'; c.stroke(); c.restore()
@@ -121,7 +129,7 @@ export class PhotoView {
 
   // An open circuit carries nothing: once the way ends, the beads stop and fade.
   current(story, head, stuck, now, under) {
-    const { ctx: c, fit, path = story.path } = this, fade = stuck && !story.short ? Math.max(0, 1 - (head - path.total) / (SPEED * 700)) : 1, width = Math.max(3.2 / fit.scale, this.pitch * 0.085)
+    const { ctx: c, fit, path = story.path } = this, fade = stuck && !story.round ? Math.max(0, 1 - (head - path.total) / (SPEED * 700)) : 1, width = Math.max(3.2 / fit.scale, this.pitch * 0.085)
     for (const s of story.way) {
       if (Boolean(s.under) !== under || head <= s.from) continue
       const line = piece(path, s.from, Math.min(s.to, head)); if (!line.length) continue

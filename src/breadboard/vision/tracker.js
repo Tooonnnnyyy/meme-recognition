@@ -1,6 +1,6 @@
 // Keeps hold of one board from frame to frame, always in the same frame of reference:
 // column 1 on the left, row j on top, as printed.
-import { BOARDS, LAST_V, getBoard } from '../core/board.js'
+import { LAST_V, getBoard, kindOf } from '../core/board.js'
 import { fitHomography, apply } from './homography.js'
 import { census, findBoard, gridSlip, matchSpots, shiftGrid, slideColumns, spotsNear, turnAround } from './lattice.js'
 import { columnSlip, findRails, railColours, turnRail } from './rails.js'
@@ -24,7 +24,7 @@ export function holePlace(id, boardId = 'half', rails = null) {
   if (hole.kind !== 'rail') return [hole.u, hole.v]
   const side = id[0] === 'T' ? 'top' : 'bottom', rail = rails?.[side], near = rail?.near ?? 2.8, plus = rail?.plus || PLUS_BY_DEFAULT[side]
   const row = (id[1] === '+') === (plus === 'near') ? near : near + 1, k = +id.slice(2) - 1
-  return [(rail?.phase ?? BOARDS[boardId].railStart) + k + Math.floor(k / 5), side === 'top' ? -row : LAST_V + row]
+  return [(rail?.phase ?? kindOf(boardId).railStart) + k + Math.floor(k / 5), side === 'top' ? -row : LAST_V + row]
 }
 export const holeSpot = (seen, id) => { const p = holePlace(id, seen.boardId, seen.rails); return p && apply(seen.H, ...seen.place(...p)) }
 

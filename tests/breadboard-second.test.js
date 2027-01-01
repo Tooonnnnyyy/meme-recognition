@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { doubts, oddsOf, rename } from '../src/breadboard/photo/second.js'
-import { findInPhoto, renumber } from '../src/breadboard/photo/read.js'
+import { findInPhoto } from '../src/breadboard/photo/read.js'
+import { renumber } from '../src/breadboard/photo/rows.js'
 import { drawBoard, view } from './helpers/draw-board.js'
 
 const marks = { signal: 'a26', 'resistor-1': 'e26', 'resistor-2': 'f26', long: 'j26', short: 'j25', ground: 'f25' }

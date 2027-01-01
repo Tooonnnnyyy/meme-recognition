@@ -36,11 +36,11 @@ test('a wire on the wrong side of the channel is explained as the other half', (
   assert.equal(result.fix.reason, 'other-half')
 })
 
-test('ground on the far rail is explained as the other rail', () => {
+test('ground on the far rail is explained as the other side of the board', () => {
   const result = diagnose(lights, change(lights.parts, 'ground', 1, 'T-10'))
   assert.equal(result.fix.part, 'ground')
   assert.match(result.fix.to, /^B-/)
-  assert.equal(result.fix.reason, 'other-rail')
+  assert.equal(result.fix.reason, 'rail-sides')
 })
 
 test('both lamp legs in one column is explained as the same clip', () => {
@@ -146,4 +146,25 @@ test('each lamp of a bigger circuit has its own way for the current', () => {
   assert.equal(way.stopsAt, null)
   assert.equal(trace(button.parts, 'lamp', { high: [], pressed: [] }).stopsAt !== null, true)
   assert.equal(trace(button.parts, 'lamp', { high: [], pressed: ['button'] }).stopsAt, null)
+})
+
+test('a lamp the wrong way round and a wire off as well: two short repairs, not a stretched lamp', () => {
+  let parts = change(first.parts, 'signal', 1, 'a4'); parts = parts.map(p => (p.type === 'led' ? { ...p, ends: [p.ends[1], p.ends[0]] } : p))
+  const kinds = []; for (let k = 0; k < 3; k++) { const d = diagnose(first, parts); if (d.works) break; kinds.push(d.fix.kind); parts = applyFix(parts, d.fix) }
+  assert.deepEqual(kinds.sort(), ['move', 'turn']); assert.ok(diagnose(first, parts).works)
+})
+
+test('a lamp straight on the pin is a fault with a way out, and nobody is led through it', () => {
+  // The wire to ground sits in the row of the lamp's short leg, the resistor hangs loose.
+  let parts = first.parts.map(p => (p.id === 'signal' ? { ...p, ends: ['pin:13', 'a10'] } : p)); const d = diagnose(first, parts); assert.equal(d.works, false); assert.ok(d.fix)
+  parts = applyFix(parts, d.fix); assert.ok(diagnose(first, parts).works, JSON.stringify(d.fix))
+})
+
+test('two faults that hide each other still have a first step, and it ends well', () => {
+  // The button is passed by and something else is off too: neither repair alone makes anything better.
+  for (const [feed, lamp, resistor, back] of [['a12', ['e18', 'e17'], ['c12', 'c17'], 'a18'], ['a10', ['e17', 'e18'], ['c10', 'c16'], 'a20'], ['a10', ['e17', 'e18'], ['c9', 'c16'], 'a18']]) {
+    let parts = button.parts.map(p => ({ ...p, ends: p.id === 'feed' ? ['B+8', feed] : p.id === 'lamp' ? lamp : p.id === 'resistor' ? resistor : p.id === 'back' ? [back, 'B-16'] : p.ends })), n = 0
+    for (; n < 6; n++) { const d = diagnose(button, parts); if (d.works) break; assert.ok(d.fix, `no advice after ${n} steps: ${JSON.stringify(parts.map(p => p.ends))}`); parts = applyFix(parts, d.fix) }
+    assert.ok(n < 5 && diagnose(button, parts).works, `${n} steps`)
+  }
 })

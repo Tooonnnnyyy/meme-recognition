@@ -1,10 +1,10 @@
 // Reads one photo carefully: where the board is, and whether two looks agree on it.
 import { BOARDS, LAST_V, getBoard } from '../core/board.js'
-import { apply, fitHomography } from '../vision/homography.js'
-import { pitchAt, settle, slideColumns, turnAround } from '../vision/lattice.js'
+import { fitHomography } from '../vision/homography.js'
+import { pitchAt, settle, slideColumns, spotsNear, turnAround } from '../vision/lattice.js'
 import { turnRail } from '../vision/rails.js'
 import { BoardTracker, railsBeside } from '../vision/tracker.js'
-import { fitWarp } from '../vision/warp.js'
+import { fitWarp, recounted } from '../vision/warp.js'
 import { makeLens } from './lens.js'
 import { boardOutline, cutOut } from './parts.js'
 import { looksReal } from './real.js'
@@ -42,32 +42,47 @@ export function findInPhoto(take, { sizes = SIZES, tell = () => {} } = {}) {
 }
 
 // Plain data in, so that it can come from a worker.
-export function foundBy(seen, sure) { const lens = makeLens(seen); return { seen, lens, boardId: seen.boardId, columns: seen.columns, sure, cut: frame => cutOut(frame, lens, seen) } }
+export function foundBy(seen, sure) { const lens = makeLens(seen); return { seen, lens, boardId: seen.boardId, columns: seen.columns, print: seen.print || null, sure, cut: frame => cutOut(frame, lens, seen) } }
 
-// The finder cannot read numbers: with one end of a board covered, or a board that looks
-// the same from both sides, they can be off. A person taps the holes beside the printed
-// 10 and 20. Returns null when the two are not ten rows apart.
-export function renumber(found, ten, twenty) {
-  const { seen, lens, sure } = found, last = seen.columns - 1, u = id => Math.round(lens.place(id)[0]), way = u(twenty) - u(ten); if (Math.abs(way) !== 10) return null
-  const turned = way < 0, by = 9 - (turned ? last - u(ten) : u(ten)), { bend } = lens; if (!turned && !by) return foundBy(seen, sure)
-  const was = (a, b) => (turned ? [last - (a - by), LAST_V - b] : [a - by, b]), now = (p, q) => (turned ? [last - p + by, LAST_V - q] : [p + by, q])
+// The same board with its rows counted anew: from the other end if turned, then `by` rows
+// further on. Every hole stays where it is on the photo and only gets another name.
+export function renamed({ seen, sure }, { turned, by }) {
   const { top, bottom } = seen.rails || {}, rails = turned ? { top: turnRail(bottom, seen.boardId), bottom: turnRail(top, seen.boardId) } : { top, bottom }, slide = r => r && { ...r, phase: r.phase + by }
-  return foundBy({ ...seen, H: slideColumns(turned ? turnAround(seen.H, seen.columns) : seen.H, -by), rails: { top: slide(rails.top), bottom: slide(rails.bottom) }, warp: null, place: (a, b) => now(...bend(...was(a, b))) }, true)
+  return foundBy({ ...seen, H: slideColumns(turned ? turnAround(seen.H, seen.columns) : seen.H, -by), rails: { top: slide(rails.top) ?? null, bottom: slide(rails.bottom) ?? null }, warp: recounted(seen.warp, { turned, by }, seen.columns) ?? null, print: null }, sure)
 }
 
 // When nothing was found, or in the wrong place: the four corner holes, tapped one after
-// the other. Nobody hits them exactly, so the grid is then pulled onto the holes near it.
+// the other. Nobody hits them exactly, and on a long board a third of a hole at a corner makes
+// a whole row in the middle. So each tap counts as the hole beside it, then the grid is pulled
+// onto all holes near it. Never sure. Null when the four do not go round a board.
 export function byHand(frame, { a1, j1, jEnd, aEnd }, boardId) {
-  const { width, height } = frame, { columns, railGroups } = BOARDS[boardId], last = columns - 1, ends = [[0, LAST_V], [0, 0], [last, 0], [last, LAST_V]], taps = [a1, j1, jEnd, aEnd], H = fitHomography(ends, taps)
-  const fine = settle(frame, H, columns), reach = pitchAt(H, last / 2, LAST_V / 2) * 0.8, near = fine && ends.every((p, k) => { const [x, y] = apply(fine.H, ...p); return Math.hypot(x - taps[k][0], y - taps[k][1]) < reach })
-  if (!near) return foundBy({ H, columns, boardId, rails: null, width, height, warp: null }, true)
-  const place = fitWarp(fine.H, columns, fine.spots), rails = railGroups ? railsBeside(frame, { ...fine, boardId }, place || undefined) : null
-  return foundBy({ H: fine.H, columns, boardId, rails, width, height, warp: place?.data ?? null }, true)
+  const way = round([a1, j1, jEnd, aEnd], Math.hypot(frame.width, frame.height) * 0.02); if (!way) return null
+  // Seen from above, a board whose a lies at the top goes round the other way.
+  const flipped = way < 0, taps = flipped ? [j1, a1, aEnd, jEnd] : [a1, j1, jEnd, aEnd], print = flipped ? { by: 0, flipped, side: null } : null
+  const { width, height } = frame, { columns, railGroups } = BOARDS[boardId], last = columns - 1, ends = [[0, LAST_V], [0, 0], [last, 0], [last, LAST_V]], rough = fitHomography(ends, taps); if (!rough) return null
+  const corners = taps.map((p, k) => holeBeside(frame, p, pitchAt(rough, ...ends[k]))), H = fitHomography(ends, corners) || rough, fine = settle(frame, H, columns), plain = foundBy({ H, columns, boardId, rails: null, width, height, warp: null, print }, false); if (!fine) return plain
+  const place = fitWarp(fine.H, columns, fine.spots), rails = railGroups ? railsBeside(frame, { ...fine, boardId }, place || undefined) : null, hand = foundBy({ H: fine.H, columns, boardId, rails, width, height, warp: place?.data ?? null, print }, false)
+  return ends.every((e, k) => { const [x, y] = hand.lens.at(...e); return Math.hypot(x - corners[k][0], y - corners[k][1]) < 0.6 * hand.lens.pitch(...e) }) ? hand : plain
 }
 
-// Every hole with its place on the photo, for finding the one under a finger.
+// The nearest hole to a tap that is less than half a hole beside it; the tap itself where none can be seen.
+function holeBeside({ data, width, height }, [x, y], pitch) {
+  const r = Math.round(pitch * 3), x0 = Math.max(0, Math.round(x) - r), y0 = Math.max(0, Math.round(y) - r), w = Math.min(width, Math.round(x) + r) - x0, h = Math.min(height, Math.round(y) + r) - y0; if (w < 9 || h < 9) return [x, y]
+  const piece = new Uint8ClampedArray(w * h * 4); for (let j = 0; j < h; j++) piece.set(data.subarray(((y0 + j) * width + x0) * 4, ((y0 + j) * width + x0 + w) * 4), j * w * 4)
+  let best = [x, y], least = 0.45 * pitch; for (const p of spotsNear({ data: piece, width: w, height: h }, Math.max(3, Math.round(pitch * 0.5))).points) { const d = Math.hypot(p.x + x0 - x, p.y + y0 - y); if (d < least) { least = d; best = [p.x + x0, p.y + y0] } }
+  return best
+}
+
+// Which way round four corners go: 1 or -1, or 0 when they cross over or lie too close together.
+function round(corners, least) {
+  const turns = corners.map((p, k) => { const q = corners[(k + 1) % 4], r = corners[(k + 2) % 4], a = [q[0] - p[0], q[1] - p[1]], b = [r[0] - q[0], r[1] - q[1]], l = Math.hypot(...a), m = Math.hypot(...b); return l < least || m < least ? 0 : (a[0] * b[1] - a[1] * b[0]) / l / m })
+  return turns.every(s => s > 0.05) ? 1 : turns.every(s => s < -0.05) ? -1 : 0
+}
+
+// Every hole with its place on the photo, for finding the one under a finger. Whoever
+// touches the row after the last one means that row and not the last.
 const spots = new WeakMap()
-export function nearestHole(lens, boardId, [x, y], reach = 1.5) {
+export function nearestHole(lens, boardId, [x, y], reach = 0.75) {
   if (!spots.has(lens)) spots.set(lens, getBoard(boardId).holes.map(h => ({ id: h.id, at: lens.hole(h.id) })).filter(h => h.at))
   let best = null, d = Infinity
   for (const h of spots.get(lens)) { const e = Math.hypot(h.at[0] - x, h.at[1] - y); if (e < d) { d = e; best = h } }

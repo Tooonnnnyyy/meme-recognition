@@ -50,3 +50,8 @@ test('the story says where the current stops, or that it never starts', () => {
   assert.deepEqual(tell('wrong-pin'), { key: 'stops.start', pin: '13' })
   assert.deepEqual(tell('backwards'), { key: 'stops.at', hole: 'c10' })
 })
+
+test('a lamp straight on the pin is an alarm, not a success', () => {
+  const parts = first.parts.map(p => (p.id === 'signal' ? { ...p, ends: ['pin:13', 'a10'] } : p)), { d, view } = see(first, parts, { high: ['13'] }); assert.equal(d.works, false); assert.equal(view.burn, true); assert.equal(view.short, false)
+  assert.equal(see(first, first.parts, { high: ['13'] }).view.burn, false)
+})

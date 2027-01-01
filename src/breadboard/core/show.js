@@ -17,7 +17,7 @@ export function show({ parts, d, state, boardId = 'half' }) {
   const live = new Set(flows.flatMap(f => f.legs.flatMap(l => [l.from, l.to])).map(e => clipOf(board, e)).filter(c => c && !c.startsWith('pin:')))
   const nets = [...live].map(net => ({ net, live: true })), lost = !d.works && d.fix?.kind === 'move' ? clipOf(board, d.fix.from) : null
   if (lost && !lost.startsWith('pin:') && !live.has(lost)) nets.push({ net: lost, live: false })
-  return { lamps, pressed: on.pressed, flows, nets, short: sim.short }
+  return { lamps, pressed: on.pressed, flows, nets, short: sim.short, burn: Object.values(sim.lamps).some(l => l.state === 'overloaded') }
 }
 
 // The question a fault asks, in terms of what somebody at the table would notice.

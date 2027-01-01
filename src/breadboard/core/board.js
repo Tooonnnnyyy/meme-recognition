@@ -25,6 +25,11 @@ export const BOARDS = {
   mini: { id: 'mini', columns: 17, railGroups: 0, railStart: 0, size: [18.5, 13.8], splitRails: false },
 }
 
+// On some long boards every rail is cut in the middle, and on a photo the two kinds look
+// alike. So nothing that looks for a board knows this one: a person has to say so.
+const CUT = { split: { ...BOARDS.full, id: 'split', splitRails: true } }
+export const kindOf = boardId => BOARDS[boardId] || CUT[boardId]
+
 // With column 1 on the left and row j on top, every printed board checked reads
 // minus, plus above the strip and minus, plus below it.
 export const RAILS = {
@@ -43,8 +48,8 @@ export function railColumns(board) {
 // All holes of a board. `net` names the metal clip under the hole: holes with
 // the same net are joined before anyone plugs in a wire.
 export function buildHoles(boardId = 'half') {
-  const board = BOARDS[boardId]
-  const holes = []
+  const board = kindOf(boardId)
+  const holes = [], middle = board.railGroups * 5 / 2
   for (const row of ROWS) {
     const side = ROW_V[row] <= ROW_V.f ? 'top' : 'bottom'
     for (let c = 1; c <= board.columns; c++) {
@@ -54,7 +59,7 @@ export function buildHoles(boardId = 'half') {
   if (board.railGroups) {
     for (const [name, rail] of Object.entries(RAILS)) {
       railColumns(board).forEach((u, k) => {
-        holes.push({ id: `${name}${k + 1}`, kind: 'rail', rail: name, sign: rail.sign, index: k + 1, u, v: rail.v, net: `rail:${name}` })
+        holes.push({ id: `${name}${k + 1}`, kind: 'rail', rail: name, sign: rail.sign, index: k + 1, u, v: rail.v, net: `rail:${name}${board.splitRails ? (k < middle ? ':1' : ':2') : ''}` })
       })
     }
   }
@@ -66,7 +71,7 @@ export function getBoard(boardId = 'half') {
   if (!cache.has(boardId)) {
     const holes = buildHoles(boardId)
     const byId = new Map(holes.map(h => [h.id, h]))
-    cache.set(boardId, { ...BOARDS[boardId], holes, byId })
+    cache.set(boardId, { ...kindOf(boardId), holes, byId })
   }
   return cache.get(boardId)
 }

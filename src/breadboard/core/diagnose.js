@@ -5,7 +5,7 @@ import { getBoard } from './board.js'
 import { clipOf, simulate } from './circuit.js'
 
 const LOST = 9                       // cost when no single path exists at all
-const far = (a, b) => (a && b ? Math.hypot(a.u - b.u, a.v - b.v) : 12)
+export const far = (a, b) => (a && b ? Math.hypot(a.u - b.u, a.v - b.v) : 12)
 
 // ---- what the lesson wants, in terms of the parts that are really there ----
 
@@ -82,7 +82,7 @@ function route(board, parts, lampId, state) {
   const names = [...clips.keys()]
   const near = new Map()
   const gap = (a, b) => { const key = a + '|' + b; if (!near.has(key)) { let d = 99; for (const x of clips.get(a) || []) for (const y of clips.get(b) || []) d = Math.min(d, far(x, y)); near.set(key, d) } return near.get(key) }
-  const key = (clip, lamp, res) => `${clip}/${+lamp}${+res}`
+  const key = (clip, lamp, res) => `${clip}/${+lamp}${+Boolean(res)}`
   const best = new Map(), queue = []
   const offer = (clip, lamp, res, cost, from, step) => { const k = key(clip, lamp, res); const old = best.get(k); if (old && old.cost <= cost + 1e-9) return; const node = { clip, lamp, res, cost, from, step }; best.set(k, node); queue.push(node) }
   for (const pin of ['5V', ...(state.high || [])]) if (clips.has(`pin:${pin}`)) offer(`pin:${pin}`, false, false, 0, null, null)
@@ -93,15 +93,15 @@ function route(board, parts, lampId, state) {
     if (node.clip === 'pin:GND') { if (node.lamp && node.res) return node; continue }
     for (const l of links) {
       const isLamp = l.part.type === 'led', isRes = l.part.type === 'resistor'
-      if ((isLamp && node.lamp)) continue
-      const after = [node.lamp || isLamp, node.res || isRes]
+      if ((isLamp && node.lamp) || (isRes && node.res === l.part.id)) continue
+      const after = [node.lamp || isLamp, node.res || (isRes && l.part.id)]
       const detour = isRes && node.res ? 0.4 : 0        // a second resistor is somebody else's path
       if (l.same) {                 // both legs in one clip: one of them has to go somewhere else
         if (l.a === node.clip && (isLamp || isRes)) for (const to of names) if (to !== node.clip && !to.startsWith('pin:')) offer(to, ...after, node.cost + 1 + 0.01 * gap(node.clip, to), node, { part: l.part, ends: [0, 1], gap: true, same: true })
         continue
       }
       if (l.a === node.clip) offer(l.b, ...after, node.cost + detour, node, { part: l.part, ends: l.ends })
-      if (l.b === node.clip && !l.oneWay) offer(l.a, ...after, node.cost + detour, node, { part: l.part, ends: [l.ends[1], l.ends[0]] })
+      if (l.b === node.clip) offer(l.a, ...after, node.cost + detour + (l.oneWay ? 1 : 0), node, { part: l.part, ends: [l.ends[1], l.ends[0]], ...(l.oneWay && { gap: true, turned: true }) })  // a lamp the wrong way round is one repair
     }
     if (!node.clip.startsWith('pin:')) for (const to of names) if (to !== node.clip && !to.startsWith('pin:')) offer(to, node.lamp, node.res, node.cost + 1 + 0.01 * gap(node.clip, to), node, { gap: true })
   }
@@ -122,7 +122,6 @@ function judge(lesson, roles, board, parts) {
       if (!id) { cost += LOST; continue }
       const lampState = result.lamps[id].state
       if (lampState === 'lit') continue
-      if (lampState === 'overloaded') { cost += 1; continue }
       const path = route(board, parts, id, state)
       cost += path ? Math.max(0.5, path.cost) : LOST
       routes.push({ path, state, lamp: id })
@@ -135,7 +134,7 @@ function judge(lesson, roles, board, parts) {
 // ---- the smallest repair ----
 
 // A wire is easy to move; a lamp or resistor leg drags its other leg along.
-const STIFF = { wire: 0, resistor: 0.6, led: 0.9 }
+export const STIFF = { wire: 0, resistor: 0.6, led: 0.9 }
 
 const moveEnd = (parts, id, end, to) => parts.map(p => (p.id === id ? { ...p, ends: p.ends.map((e, k) => (k === end ? to : e)) } : p))
 
@@ -151,9 +150,9 @@ function freeHole(board, clip, used, from) {
   return best
 }
 
-function whyWrong(part, from, to, board) {
+export function whyWrong(part, from, to, board) {
   if (part.type !== 'wire' && clipOf(board, part.ends[0]) === clipOf(board, part.ends[1])) return 'same-clip'
-  if (from?.kind === 'rail' && to.kind === 'rail') return 'other-rail'
+  if (from?.kind === 'rail' && to.kind === 'rail') return from.rail === to.rail ? 'rail-gap' : from.sign !== to.sign ? 'other-rail' : 'rail-sides'
   if (from?.kind === 'strip' && to.kind === 'strip') {
     const sameHalf = from.net.split(':')[0] === to.net.split(':')[0]
     if (!sameHalf && from.column === to.column) return 'other-half'
@@ -180,7 +179,7 @@ function unlikeDrawing(lesson, board, parts) {
 }
 
 // Legs pulled far apart (or squeezed together) do not fit a real lamp or resistor.
-function strain(part, end, to, board) {
+export function strain(part, end, to, board) {
   const other = board.byId.get(part.ends[1 - end])
   if (!other || part.type === 'wire') return 0
   const span = far(other, to)
@@ -223,6 +222,12 @@ function findFix(lesson, roles, board, parts, now) {
       const at = /^(top|bottom):(\d+)$/.exec(clip || ''); if (at) for (const by of [1, -1, 2, -2]) consider(part, end, `${at[1]}:${+at[2] + by}`)
     }
     best = score(moves)
+  }
+  // Two faults can hide each other, so that no single repair makes anything better. Then
+  // take the one that brings the circuit closest to the drawing without doing harm.
+  if (!best) {
+    const odd = unlikeDrawing(lesson, board, parts), calm = now.cost + 1.1
+    for (const m of moves) { const fixed = applyFix(parts, m), nearer = odd - unlikeDrawing(lesson, board, fixed), rank = m.distance - nearer * 100; if (nearer > 0 && (!best || rank < best.rank) && judge(lesson, roles, board, fixed).cost < calm) best = { ...m, rank, after: 0 } }
   }
   if (!best) return null
   const { rank, after, distance, ...fix } = best

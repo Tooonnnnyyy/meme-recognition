@@ -21,10 +21,11 @@ export function curveOf(lens, part, from, to) {
 
 // d: a diagnosis. lineOf(part, from, to) may know where a part really runs in the photo;
 // null from it means that it does not.
-// hidden: a hole nobody could look into. The current waits there. short: the two wires of a short circuit.
-export function storyOn(lens, boardId, d, { state = d.story?.state || { high: ['13'] }, lineOf = () => null, lamp = null, names = null, behind = {}, hidden = null, short = null } = {}) {
-  const way = (...a) => lineOf(...a) || curveOf(lens, ...a), board = getBoard(boardId), { parts } = d, led = parts.find(p => p.type === 'led'), glows = Boolean(led) && simulate({ boardId, parts, ...state }).lamps[led.id]?.state !== 'dark', lit = glows && !hidden && !short
-  const all = short || (led ? trace(parts, led.id, state, boardId) : { legs: [], stopsAt: null }), stretches = [], till = hidden ? all.legs.findIndex(l => l.from === hidden || l.to === hidden) : -1
+// hidden: a hole nobody could look into. The current waits there. alarm: it runs where it
+// burns something. d.flow: the way the current takes, when it is known already.
+export function storyOn(lens, boardId, d, { state = d.story?.state || { high: ['13'] }, lineOf = () => null, lamp = null, names = null, nameOf = id => id, behind = {}, hidden = null, alarm = false } = {}) {
+  const way = (...a) => lineOf(...a) || curveOf(lens, ...a), board = getBoard(boardId), { parts } = d, led = parts.find(p => p.type === 'led'), glows = Boolean(led) && simulate({ boardId, parts, ...state }).lamps[led.id]?.state === 'lit', lit = glows && !hidden && !alarm
+  const all = d.flow || (led ? trace(parts, led.id, state, boardId) : { legs: [], stopsAt: null }), round = Boolean(all.round) && !lit && !hidden, stretches = [], till = hidden ? all.legs.findIndex(l => l.from === hidden || l.to === hidden) : -1
   // Up to the hidden leg: a part that starts there is not reached any more.
   const legs = till < 0 ? all.legs : all.legs.slice(0, till + (all.legs[till].to === hidden ? 1 : 0)), stopsAt = hidden || all.stopsAt
   legs.forEach((leg, k) => {
@@ -32,7 +33,7 @@ export function storyOn(lens, boardId, d, { state = d.story?.state || { high: ['
     stretches.push({ part: leg.part, points: way(parts.find(p => p.id === leg.part), leg.from, leg.to), behind: behind[leg.part] })
   })
   const end = legs.at(-1)?.to
-  if (!lit && !hidden && !short && end && !isPin(end)) {                     // it still fills the strip it ended in
+  if (!lit && !hidden && end && !isPin(end)) {                     // it still fills the strip it ended in
     const far = board.holes.filter(h => h.net === clipOf(board, end)).sort((a, b) => Math.hypot(b.u - board.byId.get(end).u, b.v - board.byId.get(end).v) - Math.hypot(a.u - board.byId.get(end).u, a.v - board.byId.get(end).v))[0]
     stretches.push({ under: true, hole: end, points: insideMetal(lens, end, far.id) })
   }
@@ -45,25 +46,22 @@ export function storyOn(lens, boardId, d, { state = d.story?.state || { high: ['
   const ringsOf = () => {
     if (lit) return []
     if (hidden) return [{ hole: hidden, tone: 'ask', strip: true }]
-    if (short) return [{ hole: short.legs[0].to, tone: 'wrong' }, { hole: short.legs[1].from, tone: 'wrong' }]
     if (fix) return [{ hole: fix.from, tone: 'wrong' }, ...(fix.to ? [{ hole: fix.to, tone: 'right', strip: true }] : [])]
     if (d.fix?.kind === 'turn') return led.ends.map(hole => ({ hole, tone: 'wrong' }))
     return stopsAt && !isPin(stopsAt) ? [{ hole: stopsAt, tone: 'wrong' }] : []
   }
-  // A name stands beyond the end of its strip, where it covers no metal.
-  const label = (hole, tone) => {
-    const [u, v] = lens.place(hole), strip = board.holes.filter(h => h.net === clipOf(board, hole)).map(h => lens.place(h.id)), along = Math.abs(strip.at(-1)[0] - strip[0][0]) > 1, [a, b] = [Math.min(...strip.map(p => p[1])), Math.max(...strip.map(p => p[1]))]
-    return { text: hole, tone, at: along ? lens.at(u, v > LAST_V / 2 ? b + 1.25 : a - 1.25) : lens.at(u, v - a <= b - v ? a - 1.15 : b + 1.15) }
+  // A name stands beyond the end of its strip, where it covers no metal. On a rail it stands
+  // beside its hole, on the side away from the other one that is named.
+  const label = (hole, tone, other) => {
+    const [u, v] = lens.place(hole); if (board.byId.get(hole).kind === 'rail') { const way = other ? Math.sign(u - lens.place(other)[0]) || (tone === 'right' ? 1 : -1) : 1; return { text: nameOf(hole), tone, at: lens.at(u + way * 1.9, v) } }
+    const strip = board.holes.filter(h => h.net === clipOf(board, hole)).map(h => lens.place(h.id)), along = Math.abs(strip.at(-1)[0] - strip[0][0]) > 1, [a, b] = [Math.min(...strip.map(p => p[1])), Math.max(...strip.map(p => p[1]))]
+    return { text: nameOf(hole), tone, at: along ? lens.at(u, v > LAST_V / 2 ? b + 1.25 : a - 1.25) : lens.at(u, v - a <= b - v ? a - 1.15 : b + 1.15) }
   }
   return {
-    parts, lit, ask: Boolean(hidden), short: Boolean(short), stopsAt: lit ? null : isPin(stopsAt) ? null : stopsAt, fix: hidden || short ? null : fix, rings: ringsOf(), path, way: stages, lampPart: led?.id, lamp: lamp || (spot && { at: spot, size: lens.pitch(...lens.place(led.ends[0])) * 1.5 }),
-    names: names || (hidden ? [{ ...label(hidden), text: hidden.slice(1) }] : short ? [] : fix ? [label(fix.from, 'wrong'), ...(fix.to ? [label(fix.to, 'right')] : [])] : []),
+    parts, lit, ask: Boolean(hidden), short: alarm, round, stopsAt: lit || isPin(stopsAt) ? null : stopsAt, fix: hidden ? null : fix, rings: ringsOf(), path, way: stages, lampPart: led?.id, lamp: lamp || (spot && { at: spot, size: lens.pitch(...lens.place(led.ends[0])) * 1.5 }),
+    names: names || (hidden ? [label(hidden)].map(l => ({ ...l, text: l.text.replace(/^[a-j](?=-?\d)/, '') })) : fix ? [label(fix.from, 'wrong', fix.to), ...(fix.to ? [label(fix.to, 'right', fix.from)] : [])] : []),
   }
 }
 
 // The picture that belongs to a verdict on a person's own board.
-export function storyFor(lens, boardId, v, options = {}) {
-  if (v.kind !== 'short') return storyOn(lens, boardId, v.d, { ...options, hidden: v.kind === 'look' ? v.hole : null })
-  const [a, b] = ['pin:13', 'pin:GND'].map(pin => v.d.parts.find(p => p.ends.includes(pin))), far = (p, pin) => p.ends.find(e => e !== pin)
-  return storyOn(lens, boardId, v.d, { ...options, short: { legs: [{ part: a.id, from: 'pin:13', to: far(a, 'pin:13') }, { part: b.id, from: far(b, 'pin:GND'), to: 'pin:GND' }], stopsAt: null } })
-}
+export const storyFor = (lens, boardId, v, options = {}) => storyOn(lens, boardId, v.d, { ...options, hidden: v.kind === 'look' ? v.hole : null, alarm: v.kind === 'short' || v.kind === 'burn' })

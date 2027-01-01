@@ -14,10 +14,17 @@ export async function openPhoto(source) {
 }
 
 // In a worker, so that the page stays awake; on the page itself where none can start.
-export function readInBackground(frames, hear, given = null) {
-  let worker = null, over = false
-  const here = () => import('./job.js').then(({ readPhoto }) => { if (!over) setTimeout(() => readPhoto(frames, take, given), 30) })
-  const take = news => { if (over) return; if (news.failed) { hear({ found: null }); return } hear(news.found ? { found: foundBy(news.found.seen, news.found.sure) } : news) }
+// hear() gets what readPhoto tells, step by step: { found, named }, { cut, busy }, { odds }.
+// { failed }: a later step went wrong, and what is known by then still counts.
+// { broken }: the program itself did not arrive.
+export function readInBackground(frames, hear, given = null, load = () => import('./job.js')) {
+  let worker = null, over = false, known = Boolean(given)
+  const take = news => {
+    if (over) return
+    if (news.failed) { hear(known ? { failed: true } : { found: null }); return }
+    if (news.found) { known = true; hear({ ...news, found: foundBy(news.found.seen, news.found.sure) }) } else hear(news)
+  }
+  const here = () => load().then(({ readPhoto }) => { if (!over) setTimeout(() => { try { readPhoto(frames, take, given) } catch (error) { take({ failed: String(error) }) } }, 30) }, () => { if (!over) hear({ broken: true }) })
   try {
     worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }) => take(data); worker.onerror = e => { e.preventDefault?.(); worker.terminate(); worker = null; here() }

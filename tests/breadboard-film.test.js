@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { filmOf, fitPicture, measure, metalOf, piece, zoomPicture } from '../src/breadboard/photo/film.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
 import { FRONT, frontStory } from '../src/breadboard/photo/front.js'
+import { PhotoView } from '../src/breadboard/photo/view.js'
 
 const front = JSON.parse(readFileSync(new URL('../src/breadboard/photo/front/front.json', import.meta.url))), lens = makeLens(front)
 const inside = (p, [x, y]) => { let s = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) s = !s; return s }
@@ -57,4 +58,11 @@ test('zooming keeps the point under the finger, and never loses the picture', ()
   at(start).forEach((v, k) => assert.ok(Math.abs(v - at(near)[k]) < 1e-6)); assert.equal(near.scale, 1)
   const far = zoomPicture(near, size, room, 0.01, [0, 0]); assert.ok(far.scale >= 0.5 - 1e-9); const pulled = zoomPicture(near, size, room, 1, [0, 0], [9999, 9999]); assert.ok(pulled.x <= 400 && pulled.y <= 300)
   assert.ok(zoomPicture(near, size, room, 1000, [0, 0]).scale <= 6)
+})
+
+test('a press ends the glide at once and says how far the photo under it still had to go', () => {
+  globalThis.requestAnimationFrame ??= () => 0
+  const size = [1600, 1200], all = { x: 0, y: 0, w: 1600, h: 1200 }, part = { x: 200, y: 300, w: 400, h: 300 }, v = new PhotoView({ getContext: () => null }, { lens: null, size, keep: all, whole: true }); v.css = [800, 600]; v.fit = fitPicture(size, all, 800, 600, true)
+  v.approach(part); assert.ok(v.arrive([100, 100]) > 100, 'another piece of the photo lies there now'); assert.deepEqual(v.fit, fitPicture(size, part, 800, 600, true)); assert.equal(v.arrive([100, 100]), 0, 'it stands still')
+  v.approach(part); assert.equal(v.arrive([100, 100]), 0, 'it had nowhere to go, so the press counts')
 })

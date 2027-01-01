@@ -8,7 +8,7 @@ const fontReady = () => Promise.race([document.fonts?.load('600 24px "Atkinson H
 
 export function StageView({ boardId = 'half', rails = null, parts, view, fix, xray, focus = null, sheet, onMove, onPick, onReady }) {
   const t = useT(), canvas = useRef(null), stage = useRef(null), tags = useRef(null), call = useRef({}), [ready, setReady] = useState(false), [failed, setFailed] = useState(false)
-  call.current = { onMove, onPick, fix }
+  call.current = { t, onMove, onPick, fix }
 
   useEffect(() => {
     let gone = false, made = null, watch = null
@@ -17,7 +17,7 @@ export function StageView({ boardId = 'half', rails = null, parts, view, fix, xr
       try {
         made = stage.current = canvas.current.stage = new Stage(canvas.current, {
           calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches, onMove: (...a) => call.current.onMove?.(...a), onPick: id => call.current.onPick?.(id),
-          onFrame: s => pinTags(s, tags.current, call.current.fix),
+          onFrame: s => pinTags(call.current.t, s, tags.current, call.current.fix),
         })
       } catch { setFailed(true); return }
       const size = () => { const box = canvas.current.parentElement.getBoundingClientRect(), paper = sheet?.current?.getBoundingClientRect(); const wide = box.width > 860; made.setInset(paper ? { right: wide ? box.right - paper.left + 8 : 0, bottom: wide ? 0 : box.bottom - paper.top } : { right: 0, bottom: 0 }); made.resize(box.width, box.height) }
@@ -39,10 +39,10 @@ export function StageView({ boardId = 'half', rails = null, parts, view, fix, xr
 }
 
 // Hole names on the picture, kept beside their holes while the view turns.
-function pinTags(stage, box, fix) {
+function pinTags(t, stage, box, fix) {
   if (!box) return
   const [wrong, right, over] = box.children, a = fix?.from && stage.project(fix.from), b = fix?.to && stage.project(fix.to), leftToRight = a && b && b.x >= a.x
   const put = (el, text, at, side) => { const on = Boolean(text && at?.seen); el.classList.toggle('on', on); if (!on) return; if (el.textContent !== text) el.textContent = text; el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(${side < 0 ? 'calc(-100% - 9px)' : side > 0 ? '9px' : '-50%'}, ${side ? '8px' : '18px'})` }
-  put(wrong, a && placeTag(fix.from), a, leftToRight ? -1 : 1); put(right, b && placeTag(fix.to), b, leftToRight ? 1 : -1)
-  const h = stage.hovered; put(over, h && h !== fix?.from && h !== fix?.to ? placeTag(h) : '', h && stage.project(h), 0)
+  put(wrong, a && placeTag(t, fix.from), a, leftToRight ? -1 : 1); put(right, b && placeTag(t, fix.to), b, leftToRight ? 1 : -1)
+  const h = stage.hovered; put(over, h && h !== fix?.from && h !== fix?.to ? placeTag(t, h) : '', h && stage.project(h), 0)
 }

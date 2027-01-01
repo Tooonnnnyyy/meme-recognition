@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { busyPart, byHand, findInPhoto, nearestHole, renumber } from '../src/breadboard/photo/read.js'
+import { busyPart, byHand, findInPhoto, foundBy, nearestHole } from '../src/breadboard/photo/read.js'
+import { renumber } from '../src/breadboard/photo/rows.js'
+import { printed } from '../src/breadboard/photo/names.js'
 import { drawBoard, view } from './helpers/draw-board.js'
 
 // The same scene, drawn at the size that is asked for.
@@ -38,22 +40,46 @@ test('the busy part of the board is where the parts are', () => {
   const [x0] = found.lens.at(12, 8), [x1] = found.lens.at(21.4, 3); assert.ok(box.x < x0 && box.x > found.lens.at(6, 8)[0], `left ${box.x}`); assert.ok(box.x + box.w > x1 && box.x + box.w < found.lens.at(28, 3)[0], `right ${box.x + box.w}`)
 })
 
-test('two taps beside the printed 10 and 20 put the row numbers right', () => {
-  const found = findInPhoto(shot({ pitch: 24, tilt: 0.3, angle: 0.15 }), { sizes: [960] }), near = (a, b, what) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.2, `${what}: ${a} ${b}`)
-  const slid = renumber(found, 'a16', 'a26'); near(slid.lens.hole('c10'), found.lens.hole('c16'), 'slid'); near(slid.lens.hole('j3'), found.lens.hole('j9'), 'slid far')
-  const round = renumber(found, 'a21', 'b11'); near(round.lens.hole('c10'), found.lens.hole('h21'), 'turned'); near(round.lens.hole('f20'), found.lens.hole('e11'), 'turned far')
+test('two taps on the holes printed a10 and a20 put the names right', () => {
+  const found = findInPhoto(shot({ pitch: 24, tilt: 0.3, angle: 0.15 }), { sizes: [960] }), near = (a, b, what) => assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.2, `${what}: ${a} ${b}`), called = (was, id, now) => { const at = nearestHole(now.lens, now.boardId, was.lens.hole(id)); return printed(now, at.id) }
+  const slid = renumber(found, 'a16', 'a26'); near(slid.lens.hole('c10'), found.lens.hole('c16'), 'slid'); near(slid.lens.hole('j3'), found.lens.hole('j9'), 'slid far'); assert.deepEqual(called(found, 'a16', slid), { row: 'a', number: 10 })
+  const round = renumber(found, 'j21', 'i11'); near(round.lens.hole('c10'), found.lens.hole('h21'), 'turned'); near(round.lens.hole('f20'), found.lens.hole('e11'), 'turned far'); assert.deepEqual(called(found, 'j21', round), { row: 'a', number: 10 }); assert.deepEqual(called(found, 'a11', round), { row: 'j', number: 20 })
   const rails = ['T+', 'T-', 'B+', 'B-'].flatMap(r => [1, 9, 20].map(k => r + k)), all = ['T+', 'T-', 'B+', 'B-'].flatMap(r => Array.from({ length: 25 }, (_, k) => found.lens.hole(`${r}${k + 1}`)))
   for (const id of rails) { const [x, y] = round.lens.hole(id); assert.ok(all.some(p => Math.hypot(p[0] - x, p[1] - y) < 2.5), `rail hole ${id} is still on a hole`) }
   assert.equal(renumber(found, 'a10', 'a20').lens.hole('c10')[0], found.lens.hole('c10')[0]); assert.equal(renumber(found, 'a10', 'a17'), null)
+  // Print that runs along a lying board has its a on the other side.
+  for (const [ten, twenty] of [['j10', 'j20'], ['a21', 'a11']]) { const lying = renumber(found, ten, twenty); assert.deepEqual(called(found, ten, lying), { row: 'a', number: 10 }); assert.deepEqual(called(found, twenty, lying), { row: 'a', number: 20 }) }
 })
 
+const corner = H => (u, v) => { const z = H[6] * u + H[7] * v + H[8]; return [(H[0] * u + H[1] * v + H[2]) / z, (H[3] * u + H[4] * v + H[5]) / z] }, grey = { width: 960, height: 540, data: new Uint8ClampedArray(960 * 540 * 4).fill(200) }
+
 test('four corner holes tapped by hand stand in for the finder, also where no holes can be made out', () => {
-  const H = view({ pitch: 24, tilt: 0.3 }), at = (u, v) => { const z = H[6] * u + H[7] * v + H[8]; return [(H[0] * u + H[1] * v + H[2]) / z, (H[3] * u + H[4] * v + H[5]) / z] }
-  const hand = byHand({ width: 960, height: 540, data: new Uint8ClampedArray(960 * 540 * 4).fill(200) }, { a1: at(0, 11), j1: at(0, 0), jEnd: at(29, 0), aEnd: at(29, 11) }, 'half'), [x, y] = hand.lens.hole('e15'), want = at(14, 7); assert.ok(Math.hypot(x - want[0], y - want[1]) < 0.5)
+  const at = corner(view({ pitch: 24, tilt: 0.3 })), hand = byHand(grey, { a1: at(0, 11), j1: at(0, 0), jEnd: at(29, 0), aEnd: at(29, 11) }, 'half'), [x, y] = hand.lens.hole('e15'), want = at(14, 7); assert.ok(Math.hypot(x - want[0], y - want[1]) < 0.5)
+  assert.equal(hand.sure, false, 'a person looks at the dots before they count')
+})
+
+test('corners of a board whose a lies at the top give the names as printed', () => {
+  const at = corner(view({ pitch: 24, tilt: 0.3 })), hand = byHand(grey, { a1: at(0, 0), j1: at(0, 11), jEnd: at(29, 11), aEnd: at(29, 0) }, 'half'), near = nearestHole(hand.lens, 'half', at(9, 0)); assert.deepEqual(printed(hand, near.id), { row: 'a', number: 10 })
+})
+
+test('corners tapped twice, crossed over or all in one place are no board', () => {
+  const at = corner(view({ pitch: 24, tilt: 0.3 })), [a1, j1, jEnd, aEnd] = [at(0, 11), at(0, 0), at(29, 0), at(29, 11)]
+  for (const taps of [{ a1, j1: a1, jEnd, aEnd }, { a1, j1, jEnd: aEnd, aEnd: jEnd }, { a1, j1: a1, jEnd: a1, aEnd: a1 }, { a1, j1, jEnd: j1, aEnd }]) assert.equal(byHand(grey, taps, 'half'), null)
 })
 
 test('shaky taps on the corners are pulled onto the holes, and the rails are found too', () => {
-  const set = { pitch: 24, tilt: 0.3, angle: 0.1 }, H = view(set), frame = shot(set)(960), at = (u, v) => { const z = H[6] * u + H[7] * v + H[8]; return [(H[0] * u + H[1] * v + H[2]) / z, (H[3] * u + H[4] * v + H[5]) / z] }, shake = ([x, y], dx, dy) => [x + dx, y + dy]
-  const hand = byHand(frame, { a1: shake(at(0, 11), 6, -5), j1: shake(at(0, 0), -5, 6), jEnd: shake(at(29, 0), 7, 4), aEnd: shake(at(29, 11), -4, -7) }, 'half'); assert.equal(hand.sure, true); assert.ok(hand.seen.rails.top && hand.seen.rails.bottom)
+  const set = { pitch: 24, tilt: 0.3, angle: 0.1 }, H = view(set), frame = shot(set)(960), at = corner(H), shake = ([x, y], dx, dy) => [x + dx, y + dy]
+  const hand = byHand(frame, { a1: shake(at(0, 11), 6, -5), j1: shake(at(0, 0), -5, 6), jEnd: shake(at(29, 0), 7, 4), aEnd: shake(at(29, 11), -4, -7) }, 'half'); assert.ok(hand.seen.rails.top && hand.seen.rails.bottom)
   for (const [id, u, v] of [['a1', 0, 11], ['j30', 29, 0], ['e15', 14, 7], ['c22', 21, 9]]) { const [x, y] = hand.lens.hole(id), want = at(u, v); assert.ok(Math.hypot(x - want[0], y - want[1]) < 1.5, `${id} is ${Math.hypot(x - want[0], y - want[1]).toFixed(1)} px off`) }
+})
+
+test('a touch beside the board belongs to no hole, and not to the last row', () => {
+  const H = view({ pitch: 24 }), { lens } = foundBy({ H, columns: 30, boardId: 'half', rails: null, width: 960, height: 620, warp: null }, true)
+  assert.equal(nearestHole(lens, 'half', lens.at(30, 9)), null); assert.equal(nearestHole(lens, 'half', lens.at(-1, 2)), null); assert.equal(nearestHole(lens, 'half', lens.at(12.4, 9.3))?.id, 'c13')
+})
+
+test('each corner that is tapped counts as the hole beside it, so that a long board does not slip by a row', () => {
+  const size = { width: 1400, height: 620 }, H = view({ ...size, boardId: 'full', pitch: 19, tilt: 0.3, angle: 0.04 }), frame = drawBoard({ ...size, boardId: 'full', H }), at = (u, v) => { const z = H[6] * u + H[7] * v + H[8]; return [(H[0] * u + H[1] * v + H[2]) / z, (H[3] * u + H[4] * v + H[5]) / z] }
+  let seed = 11; const off = () => { seed = seed * 16807 % 2147483647; const a = seed / 2147483647 * 2 * Math.PI; return [Math.cos(a) * 0.38, Math.sin(a) * 0.38] }, beside = (u, v) => { const [a, b] = off(); return at(u + a, v + b) }
+  for (let n = 0; n < 8; n++) { const hand = byHand(frame, { a1: beside(0, 11), j1: beside(0, 0), jEnd: beside(62, 0), aEnd: beside(62, 11) }, 'full'); for (const [id, u, v] of [['a1', 0, 11], ['j20', 19, 0], ['e32', 31, 7], ['a45', 44, 11], ['j63', 62, 0]]) { const [x, y] = hand.lens.hole(id), [p, q] = at(u, v), d = Math.hypot(x - p, y - q) / hand.lens.pitch(u, v); assert.ok(d < 0.3, `try ${n}, ${id}: ${d.toFixed(2)} holes off`) } }
 })

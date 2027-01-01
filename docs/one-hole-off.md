@@ -16,26 +16,47 @@ So far it checks one circuit: one LED, one resistor, two wires to an Arduino.
 
 ## Who does what
 
-- **The program** finds the board and every hole, cuts out the parts, follows wires and legs, computes the circuit
-  and draws the X-ray.
+- **The program** finds the board and every hole, reads the row numbers printed along its edges, cuts out the parts,
+  follows wires and legs, computes the circuit and draws the X-ray.
 - **The person** taps the six holes. Holes side by side are easy to mix up, so a small network looks at the same
   photo; where it is sure that the leg sits one row further, the page zooms in and asks "f26 or f27?".
-- A leg nobody can see stays open: the page says where to look instead of guessing.
-- With several legs wrong it goes from the pin on, one at a time, and says how many are left.
+- A leg nobody can see counts as right until somebody has looked. The page says so each time, and says where to look.
+- With several legs wrong it goes from the pin on, one at a time, and says how many are left. When every leg was seen,
+  no step puts the LED on the pin without its resistor. In a short circuit it first says to unplug the cable.
+- Numbers that cannot be read: one question ("Is the hole in the yellow ring printed a20?").
+- Rails of long boards are sometimes cut in the middle. Where that decides the answer, the page asks.
 - Where the holes do not fit, the person taps the four corner holes; the grid is then pulled onto the real holes.
 
 ## What was measured
 
-Ten photos by strangers, found on the web and labelled by hand, none of them used for training (they are not in this
-repository). On eight of them the program was sure where the board is; the first three numbers are from those eight.
-On the ninth it asks the person whether the holes fit, on the tenth it finds nothing and asks for the corners.
+**Labelled photos.** Ten photos by strangers, found on the web and labelled by hand, none of them used for training
+(they are not in this repository). On eight of them the program is sure where the board is. On the ninth it asks the
+person whether the holes fit, on the tenth it finds nothing and asks for the corners. On those eight:
 
 | Question | Result |
 | --- | --- |
 | Right marks that were questioned | 0 of 133 |
 | Marks one row off that were noticed | 142 of 212 (67%), always with the right hole named |
-| Row numbers as printed | 6 of 8 photos; in 2 a covered end of the board shifted them by 6 to 8 rows ("Something off?" corrects it) |
-| Pictures without a breadboard taken for one | 0 of 22 (14 everyday pictures; 8 drawn: windows, perforated boards, a keyboard, noise) |
+| Labelled holes that carry the name printed on the board | 141 of 141 |
+
+**More photos from the web**, without labels, checked by eye:
+
+| Question | Result |
+| --- | --- |
+| Real boards found | 36 of 46 for sure, 1 with a question, 9 not found (the page asks for the corners) |
+| Row numbers read | 49 of 69 boards, all as printed. Not read: 11 small boards without rails and 9 others, 4 of them without print |
+| Pictures without a breadboard taken for one | 0 of 21 |
+
+These are not 69 independent boards: at least 12 come from one tutorial series, and some are the labelled photos again.
+Most of them were looked at while the reader was being built.
+
+**The advice**, checked against a second, separately written circuit check:
+
+| Boards | Result |
+| --- | --- |
+| 600 with one leg a row off and another leg hidden | 470 light up after the first advice, 96 ask for a look at the hidden leg, 34 need one more step |
+| 88 usual circuits with two legs a row off | all end in light |
+| 60,000 with random legs | no advice puts the LED on the pin without its resistor; on 25 it only says "more than one leg is off" |
 
 Not measured yet: photos that beginners take of their own boards, in a real workshop. Until then treat the numbers
 as a good sign, not as proof.

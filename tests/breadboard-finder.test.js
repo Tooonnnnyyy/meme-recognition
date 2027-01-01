@@ -39,6 +39,15 @@ test('a band of parts across the board does not cut off its other end', () => {
   }
 })
 
+test('a long module across the middle, one power rail broken off: still the whole board', () => {
+  // A development board covers 20 rows; some people snap one of the rails off.
+  for (const [from, set] of [[12.5, { pitch: 13.5 }], [12.5, { pitch: 13, tilt: 0.35 }], [20.5, { pitch: 13, tilt: 0.35, bend: 0.02 }], [20.5, { pitch: 13, tilt: -0.3, bend: 0.03 }]]) {
+    const H = view({ boardId: 'full', ...set }), covered = (u, v) => (u > from && u < from + 20 && v > -1 && v < 12) || v < -1.4, seen = settle(drawBoard({ boardId: 'full', ...set, H, covered })), what = `${JSON.stringify(set)} from ${from}`
+    assert.ok(seen, what); assert.equal(seen.boardId, 'full', what)
+    for (const [id, u, v] of [['j1', 0, 0], ['a1', 0, 11], ['a63', 62, 11], ['j63', 62, 0]]) { const [x, y] = holeSpot(seen, id), [a, b] = bent(...apply(H, u, v), set.bend || 0, 960, 540), e = Math.hypot(x - a, y - b) / seen.pitch; assert.ok(e < 0.45, `${what} ${id} off by ${e.toFixed(2)}`) }
+  }
+})
+
 test('a large part over one end does not make a board shorter: its power rails show how long it is', () => {
   const last = { half: 30, full: 63, mini: 17 }
   for (const [set, from, to] of [[{ pitch: 22 }, -2, 12.5], [{ pitch: 22, angle: 0.2, tilt: 0.3 }, 16.5, 31], [{ pitch: 20, tilt: -0.3 }, 14.5, 31], [{ boardId: 'full', pitch: 13.5 }, -2, 24.5], [{ boardId: 'mini', pitch: 24 }, 90, 91]]) {

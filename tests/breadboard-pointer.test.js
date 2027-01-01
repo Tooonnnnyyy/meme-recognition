@@ -35,3 +35,12 @@ test('the magnifier shows a hole larger than the photo does, and is left out whe
   for (const finger of [true, false]) assert.equal(glassHoles(20, 200, finger), 5.4)
   const holes = glassHoles(60, 200, true); assert.ok(200 / holes >= 60 * 1.2); assert.equal(glassHoles(60, 200, false), null)
 })
+
+test('where each side counts from its own left, each side shows its own numbers', () => {
+  const rowOf = (side, n) => (side === 'top' ? n + 1 : 28 - n), at = rulerSpots(lens, { columns: 30, top: -2.8, bottom: 13.8, rowOf: (side, n) => { const u = rowOf(side, n); return u >= 0 && u < 30 ? u : null } }, ([x, y]) => ({ x, y }), [1100, 700])
+  const top = at.filter(s => s.y < 335), bottom = at.filter(s => s.y > 335); assert.deepEqual(top.map(s => [s.n, Math.round((s.x - 100) / 30)]), [[10, 11], [20, 21]]); assert.deepEqual(bottom.map(s => [s.n, Math.round((s.x - 100) / 30)]), [[10, 18], [20, 8]])
+})
+
+test('rows that lie outside the photo get no number, even when there is room in the window', () => {
+  const at = rulerSpots(lens, { columns: 30, top: -2.8, bottom: 13.8, photo: [600, 700] }, ([x, y]) => ({ x, y }), [1100, 700]); assert.deepEqual([...new Set(at.map(s => s.n))], [10])
+})

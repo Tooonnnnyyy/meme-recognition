@@ -209,9 +209,12 @@ export function findBoard(frame, previous = null) {
 }
 
 // A grid laid out by a person, pulled onto the holes of the photo. Null where too few can be seen.
-export function settle({ data, width: w, height: h }, H, columns) {
-  const gray = toGray(data, w * h), I = integral(gray, w, h), S = integralSquares(gray, w, h), found = polish({ H, columns, radius: 0, points: [] }, w, h, radius => darkBlobs(gray, I, S, w, h, radius))
-  return found.spots.length < 60 ? null : { ...found, gray }
+// along: the grid is right where it is but has to get longer, so it walks on from hole to hole.
+export function settle({ data, width: w, height: h }, H, columns, along = false) {
+  const gray = toGray(data, w * h), I = integral(gray, w, h), S = integralSquares(gray, w, h), spotsOf = radius => darkBlobs(gray, I, S, w, h, radius), start = { H, columns, radius: 0, points: [] }
+  let walked = []
+  if (along) { start.radius = Math.round(pitchAt(H, BOARDS.half.columns / 2, LAST_V / 2) * 0.5); start.points = spotsOf(start.radius); const way = followStrip(H, start.points); start.H = way.H; walked = way.known.filter(s => s.u >= 0 && s.u < columns).map(({ u, v, p }) => [u, v, p.x, p.y]) }
+  const found = polish(start, w, h, spotsOf); return found.spots.length < 60 ? null : { ...found, gray, spots: walked.length > found.spots.length * 0.6 ? walked : found.spots }
 }
 
 // Now that the whole board is known, use every hole of it, the big near ones as well.
@@ -398,7 +401,7 @@ function followStrip(H, points) {
   if (known.length < 40) return { H, known: all }
   for (const d of [1, -1]) {
     let edge = d * Math.max(...known.map(s => d * s.u)), gap = 0, placed = null
-    while (gap < 15) {
+    while (gap < 23) {                // the longest modules cover some twenty rows
       if (!placed) { const near = known.filter(s => Math.abs(s.u - edge) < 14), M = fit([...known, ...near, ...near, ...near]); if (!M) break; placed = place(M) }
       const next = edge + d * (gap + 1)
       if (!gap) {
