@@ -1,7 +1,7 @@
 // Turns parts, places and repairs into words.
 import { getBoard, kindOf } from './core/board.js'
 import { clipOf } from './core/circuit.js'
-import { printed } from './photo/names.js'
+import { printed, printedToo } from './photo/names.js'
 
 export function partName(t, part) {
   if (!part) return ''
@@ -21,6 +21,12 @@ const inRow = (t, { row, number }, key) => (number < 0 ? t(`breadboard.${key}`, 
 export function holeName(t, found, id) { const p = printed(found || { boardId: 'full', columns: 63 }, id); return p.rail ? t(`breadboard.rail.${p.place ? `${p.place}.${p.rail[0]}` : p.rail}`) : inRow(t, p, 'hole.before') }
 // The same, short, for a place beside it.
 export function holeTag(t, found, id) { const p = printed(found || { boardId: 'full', columns: 63 }, id); return p.rail ? t(`breadboard.rail.short.${p.place || p.rail[1]}`) : inRow(t, p, 'hole.short') }
+
+// Some boards have two sets of numbers, one for each way to hold them. Whoever reads the other set finds another hole by
+// the same name, so these holes are given their other names as well.
+export function alsoCalled(t, found, holes) {
+  const [a, b] = holes.map(h => h && printedToo(found, h)).filter(Boolean).map(p => inRow(t, p, 'hole.before')); return Boolean(a) && tidy(t(`breadboard.twice.${b ? 'two' : 'one'}`, { a, b }))
+}
 
 // A rail without its side, where that has just been said.
 export function bareName(t, found, id) { const p = printed(found, id); return p.rail ? t(`breadboard.rail.bare.${p.place || p.rail[1]}`) : holeName(t, found, id) }

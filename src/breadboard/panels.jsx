@@ -4,7 +4,7 @@ import { BOARDS } from './core/board.js'
 import { ENDS, alarmOf } from './core/checkup.js'
 import { lettersOf } from './photo/names.js'
 import { magnify } from './photo/pointer.js'
-import { askHint, askTitle, assumed, bareName, begun, eitherOf, fromTo, holeName, holeTag, insideSays, legName, legTag, lengthOf, lookSays, mustBeLong, together, whyWrong } from './words.js'
+import { alsoCalled, askHint, askTitle, assumed, bareName, begun, eitherOf, fromTo, holeName, holeTag, insideSays, legName, legTag, lengthOf, lookSays, mustBeLong, together, whyWrong } from './words.js'
 
 const LONG = 21
 const TEST = 'void setup() {\n  pinMode(13, OUTPUT);\n  digitalWrite(13, HIGH);\n}\nvoid loop() {}\n'
@@ -113,7 +113,7 @@ function Alarm({ t, v, onDone, onMarks }) { return <><Title title={t('breadboard
 function Step({ t, v, shot, found, legsKnown, onTry, onMarks }) {
   const turn = v.step === 'turn', { end, hole } = v.shown, [guess] = v.assume
   const title = turn ? t('breadboard.turned.title') : fromTo(t, 'shift', found, v, legsKnown)
-  return <><Title title={title}><p>{together(t, v.kind === v.step ? whyWrong(t, v.d.fix, v.d.parts, found) : t(`breadboard.why.${v.kind}`), guess ? assumed(t, found, guess, legsKnown) : v.left > 0 && t('breadboard.shift.left', { count: v.left }))}</p></Title>
+  return <><Title title={title}><p>{together(t, v.kind === v.step ? whyWrong(t, v.d.fix, v.d.parts, found) : t(`breadboard.why.${v.kind}`), guess ? assumed(t, found, guess, legsKnown) : v.left > 0 && t('breadboard.shift.left', { count: v.left }), !turn && alsoCalled(t, found, [v.from, v.to]))}</p></Title>
     <Proof t={t} shot={shot} found={found} hole={hole} tone="#ff5a4d" />
     <div className="actions"><button className="main" onClick={onTry}>{t(turn ? 'breadboard.turned.try' : 'breadboard.shift.try')}</button><button onClick={() => onMarks(end, true)}>{t('breadboard.proof.no', { hole: bareName(t, found, hole) })}</button></div></>
 }
@@ -127,7 +127,7 @@ function Look({ t, v, shot, found, legsKnown, after, photo, onThere, onMarks }) 
 // It works on the screen: now the same on the real board.
 function Done({ t, v, found, steps, legsKnown, onAgain, onNew }) {
   const say = s => (s.step === 'turn' ? t('breadboard.did.turn') : fromTo(t, 'did', found, s, legsKnown)), long = v.longLeg && mustBeLong(t, found, v.longLeg)
-  return <>{steps.length === 1 ? <Title title={t('breadboard.tried.title')}><p>{together(t, t('breadboard.tried.one', { move: say(steps[0]) }), long)}</p></Title> : <Title title={t('breadboard.tried.many')}><ol className="tries">{steps.map((s, k) => <li key={k}>{say(s)}</li>)}{long && <li>{long}</li>}</ol></Title>}
+  return <>{steps.length === 1 ? <Title title={t('breadboard.tried.title')}><p>{together(t, t('breadboard.tried.one', { move: say(steps[0]) }), long, alsoCalled(t, found, [steps[0].from, steps[0].to]))}</p></Title> : <Title title={t('breadboard.tried.many')}><ol className="tries">{steps.map((s, k) => <li key={k}>{say(s)}</li>)}{long && <li>{long}</li>}</ol></Title>}
     <div className="actions"><button className="main" onClick={onNew}>{t('breadboard.again')}</button><button onClick={onAgain}>{t('breadboard.tried.again')}</button></div></>
 }
 

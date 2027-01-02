@@ -255,8 +255,8 @@ test('a board with two ways to hold it goes by the numbers that stand upright in
     // Held one way the hole at the top left is a; held the other way round it is the one at the other end.
     const [u, v] = angle ? [62 - 11, 11] : [11, 0]; assert.deepEqual(printed(right, hole(u, v)), { row: 'a', number: 10 })
     const shown = right.lens.at(rowAt(right, right.print.side, 10), right.print.side === 'top' ? 0 : 11); assert.ok(off(shown, at(H, u, v)) < 5)
-    // What is printed beside a hole is what it is called, on both sides.
-    for (const row of [7, 12, 27, 42, 57]) for (const side of ['top', 'bottom']) assert.equal(printed(right, hole(row - 1, side === 'top' ? 0 : 11)).number, +both({ row, side }).text, `${side}, row ${row}`)
+    // That number goes for the whole row, also on the side where the other set is printed. Turned round, that one stands upright.
+    for (const row of [7, 12, 27, 42, 57]) for (const v of [0, 11]) assert.equal(printed(right, hole(row - 1, v)).number, +both({ row, side: angle ? 'bottom' : 'top' }).text, `row ${row}, line ${v}`)
   }
 })
 
@@ -264,16 +264,24 @@ test('a grid that lies on thirty rows in the middle of a board with two sets of 
   for (const from of [12, 13]) {
     const H = view({ ...size, boardId: 'full', pitch: 21 }), frame = drawBoard({ ...size, boardId: 'full', H, numbers: both }), middle = grid(slideColumns(H, from), 'half'), names = readPrint(model, frame, middle.lens, 'half'); assert.ok(names?.twoWay)
     const right = asPrinted(middle, names, frame); assert.equal(right?.boardId, 'full'); assert.ok(worst(right, (u, v) => at(H, u, v), size)[0] < 0.1)
-    for (const row of [2, 12, 42, 62]) for (const [side, v] of [['top', 0], ['bottom', 11]]) assert.equal(printed(right, holeAt(right, at(H, row - 1, v))).number, side === 'top' ? row - 2 : 62 - row, `${side}, row ${row}`)
+    for (const row of [2, 12, 42, 62]) for (const [side, v] of [['top', 0], ['bottom', 11]]) assert.equal(printed(right, holeAt(right, at(H, row - 1, v))).number, row - 2, `${side}, row ${row}`)
   }
 })
 
-test('on a board with two sets of numbers the letters are those of the end that the photo shows', () => {
-  // The letters stand at both ends, each time with the a on the side whose numbers begin there.
-  for (const [dx, row, top] of [[-500, 52, 'j'], [500, 12, 'a'], [0, 32, 'a']]) for (const angle of [0, Math.PI]) {
+test('on a lying board with two sets of numbers the upright one counts, whichever end the photo shows', () => {
+  // The letters at the other end and the numbers along the other edge stand on their heads there.
+  for (const [dx, row] of [[-500, 52], [500, 12], [0, 32]]) for (const angle of [0, Math.PI]) {
     const H = view({ ...size, boardId: 'full', pitch: 21, dx: angle ? -dx : dx, angle }), frame = drawBoard({ ...size, boardId: 'full', H, numbers: both }), found = findInPhoto(() => frame, { sizes: [1400] }), names = readPrint(model, frame, found.lens, found.boardId); assert.ok(names?.twoWay, `${dx}`)
-    // Turned by half a turn the whole photo is another one, but the end that it shows is the same.
-    const right = asPrinted(found, names, frame), [up, down] = [0, 11].map(v => printed(right, holeAt(right, at(H, row - 1, v)))); assert.deepEqual([up, down], [{ row: dx || !angle ? top : 'j', number: row - 2 }, { row: (dx || !angle ? top : 'j') === 'a' ? 'j' : 'a', number: 62 - row }], `${dx} ${angle}`)
+    const right = asPrinted(found, names, frame), number = angle ? 62 - row : row - 2; assert.deepEqual([0, 11].map(v => printed(right, holeAt(right, at(H, row - 1, angle ? 11 - v : v)))), [{ row: 'a', number }, { row: 'j', number }], `${dx} ${angle}`)
+  }
+})
+
+test('on a standing board with two sets of numbers the letters at the end that the photo shows count', () => {
+  // The a stands on the side whose numbers begin at that end, and those numbers go with it.
+  const tall = { width: 760, height: 1100 }; for (const angle of [Math.PI / 2, -Math.PI / 2]) for (const end of [0, 1]) {
+    const H = view({ ...tall, boardId: 'full', pitch: 23, dy: (end ? -1 : 1) * Math.sign(angle) * 330, angle }), frame = drawBoard({ ...tall, boardId: 'full', H, numbers: both }), shows = u => { const [, y] = at(H, u, 5.5); return y > 0 && y < tall.height }; assert.deepEqual([shows(0), shows(62)], [!end, Boolean(end)])
+    const found = findInPhoto(() => frame, { sizes: [1100] }), names = readPrint(model, frame, found.lens, found.boardId); assert.ok(names?.twoWay, `${angle} ${end}`); const right = asPrinted(found, names, frame), row = end ? 52 : 12, number = end ? 62 - row : row - 2
+    assert.deepEqual([0, 11].map(v => printed(right, holeAt(right, at(H, row - 1, end ? 11 - v : v)))), [{ row: 'a', number }, { row: 'j', number }], `${angle.toFixed(2)}, end ${end}`)
   }
 })
 
@@ -282,7 +290,8 @@ test('on a standing board with two ways to hold it a comes first from the left, 
     const tall = { width: 760, height: 1400 }, H = view({ ...tall, boardId: 'full', pitch: 20, angle }), frame = drawBoard({ ...tall, boardId: 'full', H, numbers: both }), found = findInPhoto(() => frame, { sizes: [1400] }), names = readPrint(model, frame, found.lens, found.boardId); assert.ok(names?.twoWay, `turned by ${angle.toFixed(2)}`)
     const right = asPrinted(found, names, frame), hole = (u, v) => getBoard('full').holes.filter(h => h.kind !== 'rail').find(h => off(right.lens.hole(h.id), at(H, u, v)) < 5).id, ends = [[0, 0], [0, 11], [62, 0], [62, 11]].sort((p, q) => at(H, ...q)[1] - at(H, ...p)[1]).slice(0, 2).sort((p, q) => at(H, ...p)[0] - at(H, ...q)[0])
     assert.deepEqual(ends.map(p => printed(right, hole(...p)).row), ['a', 'j'], `turned by ${angle.toFixed(2)}`)
-    for (const [row, side] of [[12, 'top'], [12, 'bottom'], [42, 'top'], [42, 'bottom']]) assert.equal(printed(right, hole(row - 1, side === 'top' ? 0 : 11)).number, +both({ row, side }).text, `turned by ${angle.toFixed(2)}, ${side}, row ${row}`)
+    // The numbers are those beside the a.
+    const [u, v] = ends[0], side = v ? 'bottom' : 'top'; assert.equal(Boolean(u), Boolean(v)); for (const row of [12, 42]) for (const line of [0, 11]) assert.equal(printed(right, hole(row - 1, line)).number, +both({ row, side }).text, `turned by ${angle.toFixed(2)}, row ${row}, line ${line}`)
   }
 })
 

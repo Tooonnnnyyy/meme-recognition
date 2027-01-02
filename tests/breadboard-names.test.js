@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lettersOf, printed, rowAt } from '../src/breadboard/photo/names.js'
+import { lettersOf, printed, printedToo, rowAt } from '../src/breadboard/photo/names.js'
 import { holePlace } from '../src/breadboard/vision/tracker.js'
 
 const plain = { boardId: 'full', columns: 63 }
-// Each side has its own numbers and they run against each other: a hole that is 10 along the top edge is 50 along the bottom one.
+// Two sets of numbers that run against each other, for two ways to hold it. The ones along the top edge count here.
 const lying = { ...plain, print: { by: -2, flipped: true, side: 'top', sum: 60 } }
 
 test('a hole is called what is printed beside it, a rail by its line', () => {
@@ -25,14 +25,21 @@ test('on a board that is read lying down, a is the row at the top, and so are it
   assert.deepEqual(printed(lying, 'T+3'), { rail: 'B+', place: null })
 })
 
-test('on a board with two ways to hold it a hole goes by the numbers on its own side', () => {
-  assert.deepEqual(printed(lying, 'a12'), { row: 'j', number: 50 }); assert.deepEqual(printed(lying, 'e12'), { row: 'f', number: 50 }); assert.deepEqual(printed(lying, 'a63'), { row: 'j', number: -1 })
-  const other = { ...lying, print: { ...lying.print, side: 'bottom' } }; assert.deepEqual(printed(other, 'a12'), { row: 'j', number: 10 }); assert.deepEqual(printed(other, 'f12'), { row: 'e', number: 50 })
+test('on a board with two ways to hold it letter and number are of one set, for holes on either side', () => {
+  // As this one lies the hole is j10, and a50 after half a turn. Beside each other j and 50 stand nowhere.
+  assert.deepEqual(printed(lying, 'a12'), { row: 'j', number: 10 }); assert.deepEqual(printed(lying, 'e12'), { row: 'f', number: 10 }); assert.deepEqual(printed(lying, 'a63'), { row: 'j', number: 61 })
+})
+
+test('what the other set calls the same hole, for whoever holds the board the other way round', () => {
+  assert.deepEqual(printedToo(lying, 'a12'), { row: 'a', number: 50 }); assert.deepEqual(printedToo(lying, 'f12'), { row: 'f', number: 50 }); assert.deepEqual(printedToo(lying, 'a63'), { row: 'a', number: -1 })
+  // A rail has no number, and most boards have one set only.
+  assert.equal(printedToo(lying, 'T+3'), null); assert.equal(printedToo(plain, 'a12'), null); assert.equal(printedToo({ ...plain, print: { by: -2, flipped: true, side: null } }, 'a12'), null)
 })
 
 test('where a printed number stands', () => {
   assert.equal(rowAt(plain, 'top', 10), 9); assert.equal(rowAt(plain, 'bottom', 10), 9); assert.equal(rowAt(lying, 'top', 10), 11)
-  assert.equal(rowAt(lying, 'bottom', 50), 11); assert.equal(rowAt(lying, 'bottom', 10), 51)
+  // Along the other edge the other set is printed: none of our numbers belongs there.
+  assert.equal(rowAt(lying, 'bottom', 10), null); assert.equal(rowAt(lying, 'bottom', 50), null)
   assert.equal(rowAt(plain, 'top', 70), null); assert.equal(rowAt(plain, 'top', 0), null)
 })
 

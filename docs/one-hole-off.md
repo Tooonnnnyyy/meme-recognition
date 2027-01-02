@@ -26,7 +26,7 @@ So far it checks one circuit: one LED, one resistor, two wires to an Arduino. Wh
 - Numbers that cannot be read: one question ("Is the hole in the yellow ring printed a20?"). If not, the person taps two
   holes by their number, or says what two ringed holes are called, and the page counts on from there. Some boards print 0
   on their second row; the first one is then called "the hole before a0". Others carry two sets of numbers that run against
-  each other, one for each way to hold the board: there a hole goes by the number on its own side.
+  each other, one for each way to hold the board: there the page keeps to one set and tells both names where a leg is to be moved.
 - Rails of long boards are sometimes cut in the middle. Where that decides the answer, the page asks. Rails that were not
   seen in the photo are not drawn; if their colours could not be read, the page says "the outer row of holes beside j" instead of "red".
 - Where the holes do not fit, the person taps the four corner holes; the grid is then pulled onto the real holes.
@@ -110,8 +110,9 @@ On a crowded board the last part of a wire's line can follow a neighbour. The ad
 out from the six holes alone.
 
 Boards with two sets of numbers carry their letters twice as well, once at each end and the other way round. So every hole
-has two printed names there. The page takes one for the whole photo: that of the end in the picture, and if both ends are in
-it, or neither, that of the numbers that stand upright. Somebody who holds the board the other way round reads the other one.
+has two printed names there. The page takes letter and number from one set for the whole photo: on a lying board from the one
+that stands upright, on a standing board from the one whose letters are at the end in the picture. Beside the holes across the
+groove the other set is printed; "Move the resistor leg" therefore also says what both holes are called in that one.
 
 Where an end of the board is hidden and no row number can be read, the page may count a few rows too many there: 4 times in 176
 pictures with an end or the middle cut off or covered. The metal strips under the real holes are still right. Of the 43 boards

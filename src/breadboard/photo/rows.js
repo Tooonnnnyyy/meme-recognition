@@ -88,21 +88,20 @@ function bareBefore(found, { turned, by }, frame) {
 
 // The board with its rows and letters as they are printed; names is what readPrint found. Null when they do not fit the holes.
 export function asPrinted(found, names, frame = null) {
-  let way = names, offset = 0, side = null, total = null
+  let way = names, offset = 0, two = { side: null }
   if (names.twoWay) {
-    // Two sets of numbers for two ways to hold it. The letters stand at both ends, each time with the a on the side whose
-    // numbers begin there: if the photo shows only one end, they count. Otherwise the numbers that stand upright in it say
-    // where a is. On a standing board none do; there the letters at the near end are read from the left, so a comes first.
-    const last = found.columns - 1, [over, down] = found.lens.at(last / 2, 6).map((p, k) => p - found.lens.at(last / 2, 5)[k]), foot = Math.abs(down) > 0.3 * Math.abs(over) ? down : over, feet = w => (w.turned ? -foot : foot)
+    // Two sets of numbers and letters, for two ways to hold it. On a board that lies in the photo the set that stands
+    // upright counts. On a standing one none does: there it is the one whose letters are at the end that the photo shows;
+    // if it shows both or neither, the letters at the near end are read from the left, so a comes first.
+    const last = found.columns - 1, [over, down] = found.lens.at(last / 2, 6).map((p, k) => p - found.lens.at(last / 2, 5)[k]), lies = Math.abs(down) > 0.3 * Math.abs(over), foot = lies ? down : over, feet = w => (w.turned ? -foot : foot)
     // The two numbers of a row add up to the same everywhere. That tells how long the board is and how many rows lie before number 1.
-    total = last + 2 + names.top.by + names.bottom.by; const before = total - 1 - BOARDS[total > BOARDS.half.columns + 4 ? 'full' : found.boardId].columns, start = w => (before % 2 ? w.by : before / 2)
+    const sum = last + 2 + names.top.by + names.bottom.by, before = sum - 1 - BOARDS[sum > BOARDS.half.columns + 4 ? 'full' : found.boardId].columns, start = w => (before % 2 ? w.by : before / 2)
     const begins = (w, v) => Boolean(frame) && shownIn(found.lens, frame)(w.turned ? last + w.by - start(w) : start(w) - w.by, v), top = begins(names.top, 0), bottom = begins(names.bottom, LAST_V)
-    side = (top === bottom ? feet(names.top) >= feet(names.bottom) : top) ? 'top' : 'bottom'; way = { ...names[side], wide: true }; offset = start(way)
-    if (way.turned) side = side === 'top' ? 'bottom' : 'top'
+    const side = (lies || top === bottom ? feet(names.top) >= feet(names.bottom) : top) ? 'top' : 'bottom'; way = { ...names[side], wide: true }; offset = start(way); two = { side: (side === 'top') === way.turned ? 'bottom' : 'top', sum }
   } else if (found.columns >= BOARDS.full.columns && (way.by === -1 || way.by === -2) && !bareBefore(found, way, frame)) offset = way.by    // some long boards count from the second or third row
   const right = counted(found, { turned: way.turned, by: way.by - offset, least: names.least }, frame)
   // Numbers that are read along a lying board go with an a at the top, on every board looked at.
-  return right && foundBy({ ...right.seen, print: offset || way.wide ? { by: offset, flipped: Boolean(way.wide), side, ...(side && { sum: total }) } : null }, right.sure)
+  return right && foundBy({ ...right.seen, print: offset || way.wide ? { by: offset, flipped: Boolean(way.wide), ...two } : null }, right.sure)
 }
 
 // Do two looks put the same names on the holes that the photo shows?

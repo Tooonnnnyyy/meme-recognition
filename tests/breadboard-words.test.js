@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { translator } from '../src/i18n/index.js'
 import * as words from '../src/breadboard/words.js'
 
-const { askHint, askTitle, assumed, bareName, begun, eitherOf, fromTo, holeName, holeTag, lengthOf, lookSays, mustBeLong, placeName, stopsSay, takenBy, together, whyWrong } = words
+const { askHint, askTitle, assumed, alsoCalled, bareName, begun, eitherOf, fromTo, holeName, holeTag, lengthOf, lookSays, mustBeLong, placeName, stopsSay, takenBy, together, whyWrong } = words
 
 test('sentences follow each other with a space in English and without one in Chinese', () => {
   assert.equal(together({ lang: 'en' }, 'One.', false, 'Two.'), 'One. Two.'); assert.equal(together({ lang: 'zh' }, '一。', null, '二。'), '一。二。'); assert.equal(together({ lang: 'en' }, 'One.', undefined), 'One.')
@@ -93,4 +93,13 @@ test('a leg that nobody could see: its row has a frame round it, a rail is calle
   assert.match(row.detail, /^The other legs are right\. .*dashed yellow frame\.$/); assert.match(rail.detail, /has to be in the red rail beside column\u00a0a\. Any hole along it will do\.$/); assert.doesNotMatch(rail.detail, /frame/); assert.match(half.detail, /half with the yellow ring/)
   assert.match(lookSays(en, found, 'c15', true).detail, /^After that the other legs are right\./)
   assert.equal(lookSays(zh, found, 'c15').yes, '就在黄框里'); assert.equal(lookSays(zh, found, 'B+9').detail, '其他几只脚都插对了。看不见的这只脚，要插在 a\u00a0旁边红线那排孔里，哪个孔都行。'); assert.doesNotMatch(lookSays(zh, found, 'B+9').yes, /框/)
+})
+
+test('a board with two sets of numbers has two names for every hole, and whoever is to move a leg is told both', () => {
+  const twice = { ...found, print: { by: -2, flipped: true, side: 'top', sum: 60 } }; assert.equal(holeName(en, twice, 'a12'), 'j10')
+  assert.equal(alsoCalled(en, twice, ['a12', 'a13']), 'This board has two sets of numbers: read from its other end, these holes are a50 and a49.'); assert.equal(alsoCalled(zh, twice, ['a12', 'a13']), '这块板印了两套编号：从另一头看，这两个孔叫 a50 和 a49。')
+  // A rail has no number.
+  assert.equal(alsoCalled(en, twice, ['B-3', 'e12']), 'This board has two sets of numbers: read from its other end, this hole is e50.'); assert.equal(alsoCalled(zh, twice, [undefined, 'e12']), '这块板印了两套编号：从另一头看，这个孔叫 e50。'); assert.ok(!alsoCalled(en, twice, ['B-3', 'T+4']))
+  // With one set there is nothing to say.
+  for (const one of [found, { ...found, print: { by: -2, flipped: false, side: null } }]) assert.ok(!alsoCalled(en, one, ['a12', 'a13']))
 })
