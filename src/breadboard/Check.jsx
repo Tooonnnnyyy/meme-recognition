@@ -90,7 +90,7 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   const full = ENDS.length <= at, late = useRef(false), grid = useRef({}), refused = useRef(0); late.current = full; grid.current.now = seen
   useEffect(() => readInBackground(shot.frames, news => {
     if (news.broken) setBroken(true)
-    if ('found' in news) { grid.current.first = news.found; setFound(news.found); setRows(news.named ? 'known' : 'ask') }
+    if ('found' in news) { grid.current = { first: news.found, now: news.found }; setFound(news.found); setRows(news.named ? 'known' : 'ask') }
     if (news.failed) setBusy(b => b ?? null)
     if (news.cut) { const { width, height } = shot.frames[0]; setCut({ data: news.cut, width, height, canvas: canvasFrom(news.cut, { width, height }) }); setBusy(news.busy) }
     if (news.module) setSpied(news.module)
