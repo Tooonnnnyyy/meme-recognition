@@ -1,7 +1,7 @@
 // The finder looks for a pattern of dark spots, and windows, perforated boards or plain
 // noise can hold one too. A breadboard has many holes in view, darker than the plastic
 // beside them, and none along the groove in the middle.
-const MANY = 100, MOST = 0.5, CLEAR = 0.35, DARK = 4          // holes; shares of them; grey levels
+const MANY = 100, MOST = 0.5, CLEAR = 0.3, DARK = 4          // holes; shares of them; grey levels
 const STRIPS = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11], GROOVE = [5, 6]
 
 export function looksReal({ data, width, height }, lens) {

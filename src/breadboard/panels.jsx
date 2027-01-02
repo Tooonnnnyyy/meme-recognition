@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { BOARDS } from './core/board.js'
 import { ENDS, alarmOf } from './core/checkup.js'
+import { lettersOf } from './photo/names.js'
 import { magnify } from './photo/pointer.js'
 import { assumed, fromTo, holeName, holeTag, legName, legTag, lengthOf, mustBeLong, takenBy, together, whyWrong } from './words.js'
 
@@ -23,9 +24,10 @@ function Sure({ t, found, aimed, onSure }) {
 }
 
 export function Corners({ t, k, off, board, onBoard, onBack, finger, aimed, onSure }) {
-  const last = BOARDS[board].columns, hole = ['a1', 'j1', `j${last}`, `a${last}`][k]
-  return <><Title title={t('breadboard.corner.ask', { hole })}><p>{t(off ? 'breadboard.corner.off' : 'breadboard.corner.hint', { hole })}</p></Title>
-    <div className="actions ask" role="group" aria-label={t('breadboard.corner.rows')}>{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<span className="which">{t('breadboard.corner.rows')}</span>{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t('breadboard.corner.size', { rows: b.columns })}</button>)}<button onClick={onBack}>{t('breadboard.back')}</button></div></>
+  // Nobody can tell a board of 63 rows from one of 64 without counting, so the far corners go by their place.
+  const hole = ['a1', 'j1'][k], line = k === 2 ? 'j' : 'a', far = 1 < k
+  return <><Title title={far ? t('breadboard.corner.last', { line }) : t('breadboard.corner.ask', { hole })}><p>{t(`breadboard.corner.${off ? 'off' : far ? 'far' : 'hint'}`, { hole })}</p></Title>
+    <div className="actions ask" role="group" aria-label={t('breadboard.corner.rows')}>{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<span className="which">{t('breadboard.corner.rows')}</span>{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t(id === 'full' ? 'breadboard.corner.long' : 'breadboard.corner.size', { rows: b.columns })}</button>)}<button onClick={onBack}>{t('breadboard.back')}</button></div></>
 }
 
 // The finder is not certain: the person compares holes and numbers before marking anything.
@@ -38,15 +40,25 @@ export function Rows({ t, shot, found, hole, onYes, onNo }) { return <><Title ti
 // Two legs in one rail, one in each half of a long board: is that one piece of metal or two?
 export function Gap({ t, rail, onCut, onWhole }) { return <><Title title={t('breadboard.gap.title', { rail })}><p>{t('breadboard.gap.hint')}</p></Title><div className="actions"><button onClick={onCut}>{t('breadboard.gap.cut')}</button><button onClick={onWhole}>{t('breadboard.gap.whole')}</button></div></> }
 
-export function Off({ t, onStart, onNew, onBack }) {
+export function Off({ t, onRows, onHoles, onNew, onBack }) {
   return <><Title title={t('breadboard.off.title')}><p>{t('breadboard.off.hint')}</p></Title>
-    <div className="actions sizes"><button onClick={() => onStart('ten')}>{t('breadboard.off.rows')}</button><button onClick={() => onStart('corners')}>{t('breadboard.off.holes')}</button><button onClick={onNew}>{t('breadboard.again')}</button><button onClick={onBack}>{t('breadboard.back')}</button></div></>
+    <div className="actions sizes"><button onClick={onRows}>{t('breadboard.off.rows')}</button><button onClick={onHoles}>{t('breadboard.off.holes')}</button><button onClick={onNew}>{t('breadboard.again')}</button><button onClick={onBack}>{t('breadboard.back')}</button></div></>
 }
 
 // The person taps the two holes with these names on the print; that settles rows and letters.
 export function Numbers({ t, number, job, off, missed, finger, aimed, onSure, onOther, onBack }) {
   const hole = `a${number}`, hint = missed ? 'missed' : off ? 'number.off' : 'number.hint'
-  return <><Title title={t(`breadboard.number.${job}`, { hole })}><p>{t(`breadboard.${hint}`, { hole })}</p></Title><div className="actions ask">{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}{onOther && <button onClick={onOther}>{t('breadboard.number.other')}</button>}<button onClick={onBack}>{t('breadboard.cancel')}</button></div></>
+  return <><Title title={t(`breadboard.number.${job}`, { hole })}><p>{t(`breadboard.${hint}`, { hole })}</p></Title><div className="actions ask">{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<button onClick={onOther}>{t('breadboard.number.other')}</button><button onClick={onBack}>{t('breadboard.cancel')}</button></div></>
+}
+
+// None of the numbers asked for is in the photo: the person says what two holes in it are called. The letters run one
+// way or the other, so there are two to choose from. line: the letter of the first hole, for the second one.
+export function Name({ t, shot, found, hole, line, off, onName, onBack }) {
+  const [row, setRow] = useState(line), [number, setNumber] = useState(''), say = t('breadboard.name.number')
+  return <><Title title={t(line ? 'breadboard.name.second' : 'breadboard.name.title')}><p>{t(`breadboard.name.${off ? 'off' : line ? 'same' : 'hint'}`)}</p></Title><Proof t={t} shot={shot} found={found} hole={hole} tone="#ffc23d" />
+    <div className="actions ask">{!line && lettersOf(hole).map(l => <button key={l} aria-pressed={row === l} onClick={() => setRow(l)}>{l}</button>)}
+      <select aria-label={say} value={number} onChange={e => setNumber(e.target.value)}><option value="" disabled>{say}</option>{Array.from({ length: 65 }, (_, n) => <option key={n}>{n}</option>)}</select>
+      <button className="main sure" disabled={!row || number === ''} onClick={() => onName(row, +number)}>{t('breadboard.name.next')}</button><button onClick={onBack}>{t('breadboard.cancel')}</button></div></>
 }
 
 // full: all six are marked, so there is an answer to go back to.

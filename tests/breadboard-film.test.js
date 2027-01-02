@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { filmOf, fitPicture, measure, metalOf, piece, zoomPicture } from '../src/breadboard/photo/film.js'
+import { clipsBetween, filmOf, fitPicture, measure, metalOf, piece, zoomPicture } from '../src/breadboard/photo/film.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
 import { FRONT, frontStory } from '../src/breadboard/photo/front.js'
 import { layNames } from '../src/breadboard/photo/label.js'
@@ -104,4 +104,8 @@ test('the current that keeps running passes below the names, not over them', () 
     v.draw(now); calls.length = 0; v.draw(now + 16); assert.ok(calls.includes('drawImage') && calls.includes('fillText') && calls.includes('arc'), 'the finished picture, beads and a name')
     assert.ok(calls.indexOf('fillText') > calls.lastIndexOf('arc'), 'names last')
   } finally { [globalThis.document, globalThis.requestAnimationFrame] = before }
+})
+
+test('the X-ray shows no metal where the photo shows no rail', () => {
+  const clips = there => clipsBetween('half', 3, 5, there); assert.deepEqual(clips().length, 6 + 4); assert.deepEqual(clips(id => id[0] !== 'T').filter(id => /[TB]/.test(id)), ['B-1', 'B+1'])
 })

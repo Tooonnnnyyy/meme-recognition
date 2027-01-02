@@ -1,11 +1,13 @@
 // The breadboard itself: ivory plastic, and the metal clips nobody ever sees.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { ROWS, getBoard, kindOf } from '../core/board.js'
+import { ROWS, getBoard, guessedAt, kindOf } from '../core/board.js'
 import { BOARD_HEIGHT, deskOf, spotOf } from './layout.js'
 
 const INK = '#4b4f55', RED = '#d23a35', BLUE = '#2f62b8'
 const S = 52                         // texture pixels per pitch
+
+const shownOn = (boardId, rails) => getBoard(boardId).holes.filter(h => !guessedAt(rails, h.id))
 
 // called: what a hole is called on the board, as { row, number }, where that differs.
 function paint(boardId, rails, kind, called = null) {
@@ -20,6 +22,7 @@ function paint(boardId, rails, kind, called = null) {
   if (kindOf(boardId).railGroups && !bump) {
     const { columns } = kindOf(boardId), x0 = X(-(columns - 1) / 2 - 0.4), x1 = X((columns - 1) / 2 + 0.4)
     for (const id of ['T+', 'T-', 'B+', 'B-']) {
+      if (guessedAt(rails, id)) continue
       const z = at(`${id}1`).z, other = at(`${id[0]}${id[1] === '+' ? '-' : '+'}1`).z, out = Math.sign(z - other), y = Y(z + out * 0.78)
       g.strokeStyle = film ? (id[1] === '+' ? 'rgba(255,150,140,.75)' : 'rgba(150,190,255,.75)') : id[1] === '+' ? RED : BLUE; g.lineWidth = S * 0.085
       g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke()
@@ -33,7 +36,7 @@ function paint(boardId, rails, kind, called = null) {
     for (let c = 1; c <= last; c++) { const { number } = name(`a${c}`); if (number === 1 || number % 5 === 0) for (const [row, by] of [['j', -0.98], ['a', 0.98]]) { const p = at(`${row}${c}`); g.fillText(String(number), X(p.x), Y(p.z + by)) } }
     for (const r of ROWS) for (const [c, by] of [[1, -1.02], [last, 1.02]]) { const p = at(`${r}${c}`); g.fillText(name(`${r}${c}`).row, X(p.x + by), Y(p.z)) }
   }
-  for (const h of getBoard(boardId).holes) {
+  for (const h of shownOn(boardId, rails)) {
     const p = at(h.id), x = X(p.x), y = Y(p.z), a = S * 0.78, b = S * 0.4
     if (film) { g.strokeStyle = 'rgba(170,212,255,.5)'; g.lineWidth = S * 0.035; g.strokeRect(x - a * 0.4, y - a * 0.4, a * 0.8, a * 0.8); continue }
     if (bump) { side(x, y, a, b, 0, 'rgb(128,62,214)'); side(x, y, a, b, Math.PI, 'rgb(128,194,214)'); side(x, y, a, b, Math.PI / 2, 'rgb(62,128,214)'); side(x, y, a, b, -Math.PI / 2, 'rgb(194,128,214)'); continue }
@@ -59,10 +62,10 @@ const SPINE = new THREE.BoxGeometry(0.16, 0.1, 4.7).translate(0, -0.72, 0), SPIN
 const BAR = new THREE.BoxGeometry(0.56, 0.3, 5).translate(0, -0.8, 0), BAR_ALONG = new THREE.BoxGeometry(6.1, 0.3, 0.56).translate(0, -0.8, 0)
 const SHARED = new Set([STRIP, ALONG, SPINE, SPINE_ALONG, BAR, BAR_ALONG])
 
-// Where the clip of a net lies: one entry per five holes.
+// Where the clip of a net lies: one entry per five holes. A rail that the photo does not show is not made up.
 function clipPlaces(boardId, rails) {
   const out = new Map(), groups = new Map()
-  for (const h of getBoard(boardId).holes) { const key = h.kind === 'rail' ? `${h.net}|${Math.floor((+h.id.slice(2) - 1) / 5)}` : h.net; if (!groups.has(key)) groups.set(key, { net: h.net, rail: h.kind === 'rail', ids: [] }); groups.get(key).ids.push(h.id) }
+  for (const h of shownOn(boardId, rails)) { const key = h.kind === 'rail' ? `${h.net}|${Math.floor((+h.id.slice(2) - 1) / 5)}` : h.net; if (!groups.has(key)) groups.set(key, { net: h.net, rail: h.kind === 'rail', ids: [] }); groups.get(key).ids.push(h.id) }
   for (const { net, rail, ids } of groups.values()) { const s = ids.map(id => spotOf(id, { boardId, rails })); if (!out.has(net)) out.set(net, []); out.get(net).push({ x: s.reduce((a, p) => a + p.x, 0) / s.length, z: s.reduce((a, p) => a + p.z, 0) / s.length, rail }) }
   return out
 }

@@ -3,6 +3,7 @@
 // pattern that only a breadboard has.
 import { apply, axisSkew, fitHomography, invert } from './homography.js'
 import { darkBlobs, integral, integralSquares, toGray } from './holes.js'
+import { fitWarp } from './warp.js'
 import { BOARDS, LAST_V, ROW_V } from '../core/board.js'
 
 class Grid {
@@ -22,7 +23,11 @@ class Grid {
   closest(x, y, r) { const n = this.near(x, y, r); return n.length ? n[0][1] : -1 }
 }
 
-// A seed is a spot with four neighbours forming a cross of two similar steps.
+// How wide a spot is in the direction of a step.
+const wide = ({ spread: [a, b, c] }, x, y) => Math.sqrt(12 * (a * x * x + 2 * b * x * y + c * y * y) / (x * x + y * y))
+
+// A seed is a spot with four neighbours forming a cross of two similar steps. Seen steeply one of the
+// two is much shorter, and so is the hole in that direction.
 function findSeeds(points, grid, maxStep) {
   const seeds = []
   const stride = Math.max(1, Math.floor(points.length / 260))
@@ -32,11 +37,12 @@ function findSeeds(points, grid, maxStep) {
     let best = null
     for (let a = 0; a < nb.length && !best; a++) {
       const A = points[nb[a][1]]; const ux = A.x - p.x, uy = A.y - p.y; const lu = Math.hypot(ux, uy)
-      if (lu < p.size * 1.35) continue
+      const wu = wide(p, ux, uy); if (lu < wu * 1.35) continue
       if (grid.closest(p.x - ux, p.y - uy, lu * 0.2) < 0) continue
       for (let b = a + 1; b < nb.length; b++) {
         const B = points[nb[b][1]]; const vx = B.x - p.x, vy = B.y - p.y; const lv = Math.hypot(vx, vy)
-        if (lv > lu * 1.9) break
+        if (lv > lu * 3.5) break
+        const wv = wide(p, vx, vy); if (lv / wv > lu / wu * 1.9 || lv < wv * 1.35) continue
         const cos = Math.abs((ux * vx + uy * vy) / (lu * lv))
         if (cos > 0.55) continue
         if (grid.closest(p.x - vx, p.y - vy, lv * 0.2) < 0) continue
@@ -51,8 +57,11 @@ function findSeeds(points, grid, maxStep) {
   return seeds.flatMap((s, k) => [dark[k], s])
 }
 
+// Around a board lie grain, print and dust, with a spot near every place. But all holes of a board hold
+// about the same darkness for their size, so the grid only steps on spots like the ones it started from.
+const LEAST = 0.25, MOST = 4
 function grow(points, grid, starts) {
-  const nodes = new Map(); const used = new Set()
+  const nodes = new Map(); const used = new Set(), dark = ({ idx, u, v }) => points[idx].ink / Math.abs(u[0] * v[1] - u[1] * v[0]), usual = starts.map(dark).sort((a, b) => a - b)[starts.length >> 1]
   const put = (i, j, idx, u, v) => { nodes.set(i * 4096 + j, { i, j, idx, u, v }); used.add(idx) }
   for (const s of starts) put(s.i, s.j, s.idx, s.u, s.v)
   const queue = starts.map(s => [s.i, s.j])
@@ -65,6 +74,7 @@ function grow(points, grid, starts) {
       const sx = di * n.u[0] + dj * n.v[0], sy = di * n.u[1] + dj * n.v[1]
       const idx = grid.closest(p.x + sx, p.y + sy, Math.hypot(sx, sy) * 0.24)
       if (idx < 0 || used.has(idx)) continue
+      const own = dark({ ...n, idx }); if (own < usual * LEAST || own > usual * MOST) continue
       const q = points[idx]; const mx = q.x - p.x, my = q.y - p.y
       const mix = (old, sign) => [old[0] * 0.6 + sign * mx * 0.4, old[1] * 0.6 + sign * my * 0.4]
       put(i + di, j + dj, idx, di ? mix(n.u, di) : n.u, dj ? mix(n.v, dj) : n.v)
@@ -82,16 +92,16 @@ function refine(points, nodes) {
     H = fitHomography(pairs.map(p => [p.i, p.j]), pairs.map(p => [points[p.idx].x, points[p.idx].y]))
     if (!H) return null
     const inv = invert(H); if (!inv) return null
-    const found = new Map()
-    const tol = round < 2 ? 0.26 : 0.17
+    const found = new Map(), dark = (i, j, idx) => points[idx].ink / pitchAt(H, i, j) ** 2
+    const tol = round < 2 ? 0.26 : 0.17, usual = pairs.map(p => dark(p.i, p.j, p.idx)).sort((a, b) => a - b)[pairs.length >> 1]
     points.forEach((q, idx) => {
       const w = inv[6] * q.x + inv[7] * q.y + inv[8]
       if (!Number.isFinite(w) || Math.abs(w) < 1e-9) return
       const [a, b] = apply(inv, q.x, q.y); const i = Math.round(a), j = Math.round(b)
       if (Math.abs(i) > 100 || Math.abs(j) > 100) return
       const e = Math.hypot(a - i, b - j); if (e > tol) return
-      const key = i * 4096 + j; const old = found.get(key)
-      if (!old || old.e > e) found.set(key, { i, j, idx, e })
+      const key = i * 4096 + j, old = found.get(key); if (old && old.e <= e) return
+      const own = dark(i, j, idx); if (own > usual * LEAST && own < usual * MOST) found.set(key, { i, j, idx, e })
     })
     // Keep only spots connected to the bulk, so table texture cannot drag the fit.
     pairs = [...found.values()].filter(p => {
@@ -111,7 +121,7 @@ function refine(points, nodes) {
 function regrow(points, { H, pairs }, cell) {
   const inverse = invert(H); if (!inverse) return null
   const near = []
-  for (const p of points) { const [a, b] = apply(inverse, p.x, p.y); if (!(Math.abs(a) < 90 && Math.abs(b) < 90)) continue; const step = pitchAt(H, a, b); if (p.size < step * 0.95) near.push({ p, dark: p.ink / (step * step), on: Math.hypot(a - Math.round(a), b - Math.round(b)) < 0.2, key: Math.round(a) * 4096 + Math.round(b) }) }
+  for (const p of points) { const [a, b] = apply(inverse, p.x, p.y); if (!(Math.abs(a) < 90 && Math.abs(b) < 90)) continue; const step = pitchAt(H, a, b); if (p.area < step * step * 0.9) near.push({ p, dark: p.ink / (step * step), on: Math.hypot(a - Math.round(a), b - Math.round(b)) < 0.2, key: Math.round(a) * 4096 + Math.round(b) }) }
   const known = new Set(pairs.map(p => p.i * 4096 + p.j)), sure = near.filter(n => n.on && known.has(n.key)).map(n => n.dark).sort((x, y) => x - y)
   if (sure.length < 24) return null
   const usual = sure[Math.floor(sure.length * 0.7)], holes = near.filter(n => n.dark > usual * 0.38 && n.dark < usual * 2.6).map(n => n.p)
@@ -165,15 +175,33 @@ const SWAP = [0, 1, 0, 1, 0, 0, 0, 0, 1]
 const shift = (du, dv) => [1, 0, du, 0, 1, dv, 0, 0, 1]
 const mul = (A, B) => [0, 1, 2].flatMap(r => [0, 1, 2].map(c => A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c]))
 
+// The dark spots of one picture. A spot is only found well by a window of about its own size, and seen
+// steeply the near holes are much bigger than the far ones. So `fitting` takes from every size those
+// spots that lie where the grid H has holes of that size.
+const WINDOWS = [290, 180, 110, 64, 40, 25]             // of these fit into the width of the picture
+export function spotFinder({ data, width: w, height: h }) {
+  const gray = toGray(data, w * h), I = integral(gray, w, h), S = integralSquares(gray, w, h), kept = new Map(), sizes = WINDOWS.map(k => Math.max(4, Math.round(w / k)))
+  const at = radius => { if (!kept.has(radius)) kept.set(radius, darkBlobs(gray, I, S, w, h, radius)); return kept.get(radius) }
+  const sizeFor = pitch => { let k = 0; while (k < sizes.length - 1 && pitch * 0.7 > Math.sqrt(sizes[k] * sizes[k + 1])) k++; return k }
+  const fitting = (H, least, most) => {
+    const lo = sizeFor(least), hi = sizeFor(most), back = lo < hi && invert(H); if (!back) return at(sizes[hi])
+    const mine = (p, k) => { const [a, b] = apply(back, p.x, p.y); return Math.abs(a) < 140 && Math.abs(b) < 140 && Math.max(lo, Math.min(hi, sizeFor(pitchAt(H, a, b)))) === k }
+    return sizes.slice(lo, hi + 1).flatMap((r, i) => at(r).filter(p => mine(p, lo + i)))
+  }
+  return { gray, at, fitting, sizes }
+}
+// The smallest and the biggest step of a grid at these places, as far as they are in view.
+function steps(H, places, w, h) {
+  const all = places.filter(([u, v]) => { const [x, y] = apply(H, u, v); return x > 0 && y > 0 && x < w && y < h }).map(([u, v]) => pitchAt(H, u, v)); return all.length ? [Math.min(...all), Math.max(...all)] : null
+}
+export const boardSteps = (H, columns, w, h) => steps(H, Array.from({ length: Math.ceil(columns / 3) }, (_, k) => 3 * k).flatMap(u => [[u, 0], [u, LAST_V]]), w, h)
+
 // Returns { H, columns, boardId, inliers, error } where H maps board (u, v) to pixels.
-export function findBoard(frame, previous = null) {
-  const { data, width: w, height: h } = frame
-  const gray = toGray(data, w * h)
-  const I = integral(gray, w, h), S = integralSquares(gray, w, h)
-  const radii = previous ? [previous.radius] : [Math.round(w / 110), Math.round(w / 64), Math.round(w / 40)]
+export function findBoard(frame, finder = spotFinder(frame)) {
+  const { width: w, height: h } = frame, { gray } = finder
   let best = null
-  for (const radius of radii) {
-    const points = darkBlobs(gray, I, S, w, h, radius)
+  for (const radius of finder.sizes.slice(2, 5)) {
+    const points = finder.at(radius)
     if (points.length < 40) continue
     const grid = new Grid(points, Math.max(8, radius))
     const seeds = findSeeds(points, grid, radius * 4)
@@ -184,7 +212,7 @@ export function findBoard(frame, previous = null) {
       if (++tried > 14) break
       const nodes = grow(points, grid, [{ i: 0, j: 0, idx: s.i, u: s.u, v: s.v }])
       nodes.forEach(n => covered.add(n.idx))
-      if (nodes.length < 24) continue
+      if (nodes.length < 12) continue                   // parts can leave only islands of holes in view; the fit finds the others
       let fit = refine(points, nodes)
       if (!fit) continue
       fit = straighten(fit, w, h)
@@ -195,40 +223,52 @@ export function findBoard(frame, previous = null) {
     if (best && best.pattern.inside > 150) break
   }
   if (!best) return null
-  // Seen steeply, holes at the near end are much bigger than at the far end. Look
-  // again for spots of that size, so that the grid grows to the near end.
+  const found = normalise(onwards(best, frame, finder), w, h)
+  return found && polish(found, w, h, finder)
+}
+
+// Look again with the right window for every part of the grid, so that it grows to both ends.
+function onwards(best, { width: w, height: h }, finder) {
   for (let again = 0; again < 3; again++) {
-    const near = Math.max(...best.fit.pairs.map(p => pitchAt(best.fit.H, p.i, p.j))) * 1.3, small = best.radius < near * 0.42
-    if (again && !small) break
-    const radius = small ? Math.round(near * 0.55) : best.radius, next = regrow(small ? darkBlobs(gray, I, S, w, h, radius) : best.points, best.fit, radius), pattern = next && matchPattern(next.fit)
+    const [far, near] = steps(best.fit.H, best.fit.pairs.map(p => [p.i, p.j]), w, h), next = regrow(finder.fitting(best.fit.H, far / 1.3, near * 1.3), best.fit, Math.max(8, near * 0.55)), pattern = next && matchPattern(next.fit)
     if (!pattern || pattern.inside < best.pattern.inside * 0.85) break
-    best = { fit: next.fit, pattern, radius, points: next.points, gray }
+    const more = pattern.inside > best.pattern.inside * 1.05; best = { fit: next.fit, pattern, points: next.points, gray: best.gray }
+    if (!more) break
   }
-  const found = normalise(best, w, h)
-  return found && polish(found, w, h, radius => darkBlobs(gray, I, S, w, h, radius))
+  return best
 }
 
 // A grid laid out by a person, pulled onto the holes of the photo. Null where too few can be seen.
-// along: the grid is right where it is but has to get longer, so it walks on from hole to hole.
-export function settle({ data, width: w, height: h }, H, columns, along = false) {
-  const gray = toGray(data, w * h), I = integral(gray, w, h), S = integralSquares(gray, w, h), spotsOf = radius => darkBlobs(gray, I, S, w, h, radius), start = { H, columns, radius: 0, points: [] }
+// along: the grid is right around this row but has to get longer, so it walks on from hole to hole.
+export function settle(frame, H, columns, along = null) {
+  const { width: w, height: h } = frame, finder = spotFinder(frame), { gray } = finder, start = { H, columns, points: [] }
   let walked = []
-  if (along) { start.radius = Math.round(pitchAt(H, BOARDS.half.columns / 2, LAST_V / 2) * 0.5); start.points = spotsOf(start.radius); const way = followStrip(H, start.points); start.H = way.H; walked = way.known.filter(s => s.u >= 0 && s.u < columns).map(({ u, v, p }) => [u, v, p.x, p.y]) }
-  const found = polish(start, w, h, spotsOf); return found.spots.length < 60 ? null : { ...found, gray, spots: walked.length > found.spots.length * 0.6 ? walked : found.spots }
+  if (along !== null) { const step = pitchAt(H, along, LAST_V / 2), way = followStrip(H, finder.fitting(H, ...(boardSteps(H, columns, w, h) || [step, step]))); start.H = way.H; walked = way.known.filter(s => s.u >= 0 && s.u < columns).map(({ u, v, p }) => [u, v, p.x, p.y]) }
+  const found = polish(start, w, h, finder); return found.spots.length < 60 ? null : { ...found, gray, spots: walked.length > found.spots.length * 0.6 ? walked : found.spots }
+}
+
+// How many rows has a long board between four corners that a person tapped, the two at row 1 first? Nobody hits them
+// exactly, and a third of a hole there makes a whole row in the middle. So the rough grid H is put in step with the ten
+// rows where the dark spots agree best, and from there the strip is followed to both ends.
+export function rowsBetween(frame, H, corners) {
+  const { points } = spotsNear(frame, Math.round(pitchAt(H, 31, LAST_V / 2) * 0.5)), rough = invert(H), at = points.map(p => apply(rough, p.x, p.y)).filter(([, b]) => b > -0.5 && b < LAST_V + 0.5); let best = { worth: 0 }
+  for (let u = -2; u < 60; u += 2) { const ten = at.filter(([a]) => a >= u && a < u + 10), [a, b] = [0, 1].map(k => inStep(ten.map(q => q[k]))), worth = ten.length * Math.min(a.sure, b.sure) ** 2; if (worth > best.worth) best = { worth, H: shiftGrid(H, a.by, b.by) } }
+  const way = best.H && followStrip(best.H, points); if (!way || way.known.length < 100) return null
+  const back = invert(way.H), bend = fitWarp(way.H, 63, way.known.map(({ u, v, p }) => [u, v, p.x, p.y]), 0.9) || ((u, v) => [u, v]), rowAt = ([x, y]) => { const [a, b] = apply(back, x, y); let u = a, v = b; for (let k = 0; k < 4; k++) { const [p, q] = bend(u, v); u += a - p; v += b - q } return u }
+  const [a, b, c, d] = corners.map(rowAt), first = Math.round((a + b) / 2); return { H: slideColumns(way.H, first), columns: Math.round((c + d) / 2) - first + 1 }
 }
 
 // Now that the whole board is known, use every hole of it, the big near ones as well.
-function polish(found, w, h, spotsOf) {
-  const { columns } = found, ends = []
-  for (let u = 0; u < columns; u += 3) for (const v of [0, LAST_V]) { const [x, y] = apply(found.H, u, v); if (x > 0 && y > 0 && x < w && y < h) ends.push(pitchAt(found.H, u, v)) }
-  const near = Math.max(...ends)
-  if (found.radius < near * 0.42) { found.radius = Math.round(near * 0.5); found.points = spotsOf(found.radius) }
+function polish(found, w, h, finder) {
+  const { columns } = found, ends = boardSteps(found.H, columns, w, h); if (ends) found.points = finder.fitting(found.H, ...ends)
+  // A bent lens moves the ends of a long board by more than half a hole. The bend learnt from the spots so far finds the next ones.
+  let bend = found.walked && fitWarp(found.H, columns, found.walked, 0.9)
   for (const reach of [0.4, 0.34, 0.28]) {
-    const spots = matchSpots(found.H, columns, found.points, reach), H = spots.length > 40 && fitHomography(spots.map(s => [s[0], s[1]]), spots.map(s => [s[2], s[3]]))
+    const spots = matchSpots(found.H, columns, found.points, reach, bend), H = spots.length > 40 && fitHomography(spots.map(s => [s[0], s[1]]), spots.map(s => [s[2], s[3]]))
     if (!H) break
-    found.H = H
+    found.H = H; bend = fitWarp(H, columns, spots, 0.9)
   }
-  found.spots = matchSpots(found.H, columns, found.points)
+  found.spots = matchSpots(found.H, columns, found.points, 0.34, bend); found.place = bend
   return found
 }
 
@@ -247,6 +287,8 @@ function samplePatch(gray, w, h, H, u, v, out) {
     const fx = px - ix, fy = py - iy, q = iy * w + ix
     out[n++] = (gray[q] * (1 - fx) + gray[q + 1] * fx) * (1 - fy) + (gray[q + w] * (1 - fx) + gray[q + w + 1] * fx) * fy
   }
+  let mid = 0, edge = 0; for (let k = 0; k < N; k++) edge += out[k] + out[N * N - 1 - k] + out[k * N] + out[k * N + N - 1]; for (const j of [-N, 0, N]) for (const i of [-1, 0, 1]) mid += out[(N * N >> 1) + i + j]
+  out.mid = mid / 9; out.edge = edge / (4 * N)
   let mean = 0; for (const g of out) mean += g; mean /= out.length
   let norm = 0; for (let i = 0; i < out.length; i++) { out[i] -= mean; norm += out[i] * out[i] }
   norm = Math.sqrt(norm)
@@ -277,7 +319,7 @@ export function makeLikeness(gray, w, h, H, examples) {
   return (u, v) => {
     const p = samplePatch(gray, w, h, H, u, v, buffer); if (!p) return null
     const template = templateAt(Math.round(u / BAND)); let s = 0; for (let i = 0; i < p.length; i++) s += p[i] * template[i]
-    return { shape: s, contrast: p.contrast }
+    return { shape: s, contrast: p.contrast, mid: p.mid, edge: p.edge }
   }
 }
 
@@ -323,35 +365,55 @@ function railEvidence(likeness, from, to) {
   }
 }
 
-// Breadboards come in a few lengths. Slide each known length along the strip and
-// keep the placement that explains the picture: holes inside, no holes outside.
-function placeColumns(likeness, lo, hi, boards = Object.values(BOARDS)) {
-  const rows = Object.values(ROW_V)
-  const cache = new Map()
-  const looks = c => { if (!cache.has(c)) cache.set(c, rows.map(v => likeness(c, v))); return cache.get(c) }
+// Rail holes come in fives with one place left out, from end to end of the board: in line with the
+// rows on long boards, between them on short ones. So a few of them say which kind of board it is and
+// how far away its row 1 lies, also where parts or the edge of the photo hide the rest. Returns where
+// a five begins, from 0 to 5.5, or null when that does not show clearly.
+function railPhase(likeness, lo, hi) {
+  const memo = new Map(), at = (h, v) => { const key = h * 1024 + Math.round(v * 10); if (!memo.has(key)) { const s = likeness(h / 2, v); memo.set(key, s && Math.max(-0.2, Math.min(1, (s.shape - 0.35) / 0.5))) } return memo.get(key) }
+  const score = (phase, edge, sign, near) => {             // h, phase: in steps of half a row
+    const sum = [0, 0], n = [0, 0]; for (let h = 2 * lo + phase % 2; h <= 2 * hi; h += 2) for (const row of [near, near + 1]) { const s = at(h, edge + sign * row), gap = mod(h - phase, 12) === 10 ? 1 : 0; if (s !== null) { sum[gap] += s; n[gap]++ } }
+    return n[0] < 20 ? 0 : sum[0] / n[0] - sum[1] / (n[1] || 1)
+  }
+  const all = Array.from({ length: 12 }, (_, phase) => [[0, -1], [LAST_V, 1]].reduce((a, [edge, sign]) => a + Math.max(0, ...[2.4, 2.6, 2.8, 3, 3.2].map(near => score(phase, edge, sign, near))), 0))
+  const best = all.indexOf(Math.max(...all)), other = Math.max(...all.filter((_, phase) => phase % 2 !== best % 2)); return all[best] > 0.25 && all[best] > 2 * other ? best / 2 : null
+}
+const mod = (a, n) => ((a % n) + n) % n
+// Could a board whose row 1 lies at column o have its rails there? Some makers of long boards begin them half a hole sooner or later.
+const railsFit = (phase, o, { railGroups, railStart }) => { if (phase === null) return true; const d = Math.abs(mod(phase - o, 6) - railStart); return railGroups > 0 && (d === 0 || (d === 0.5 && railStart >= 1)) }
+
+// What every row of a strip looks like, learnt from rows lo to hi: 10 = a full row of holes, below 0 = no
+// holes, null = out of frame. Printed letters can have the right shape but are much fainter or darker than
+// the holes beside them, so contrast is compared with the neighbouring rows.
+export function rowEvidence(likeness, lo, hi, ending = false) {
+  const rows = Object.values(ROW_V), cache = new Map(), memo = new Map(), looks = c => { if (!cache.has(c)) cache.set(c, rows.map(v => likeness(c, v))); return cache.get(c) }
   // What a hole of this board usually stands out by; light and distance change it a lot, but not fivefold.
-  const sure = []; for (let c = lo; c <= hi; c++) for (const s of looks(c)) if (s && s.shape > 0.85) sure.push(s.contrast)
-  const typical = sure.sort((a, b) => a - b)[Math.floor(sure.length * 0.6)] || 0
-  const memo = new Map()
-  // 10 = a full column of holes, below 0 = no holes, null = out of frame. Printed
-  // letters can have the right shape but are much fainter or darker than the holes
-  // beside them, so contrast is compared with the neighbouring columns.
-  const evidence = c => {
+  const clear = c => looks(c).filter(s => s && s.shape > 0.85), middle = (list, share = 0.5) => list.sort((a, b) => a - b)[Math.floor(list.length * share)] || 0, sure = []; for (let c = lo; c <= hi; c++) sure.push(...clear(c))
+  const typical = middle(sure.map(s => s.contrast), 0.6)
+  return c => {
     if (!memo.has(c)) {
-      const own = looks(c).filter(Boolean)
-      const around = []
-      for (let k = c - 4; k <= c + 4; k++) if (k !== c) for (const s of looks(k)) if (s && s.shape > 0.85) around.push(s.contrast)
-      const usual = Math.max(typical * 0.2, around.length > 5 ? around.sort((x, y) => x - y)[around.length >> 1] : 0)
+      const own = looks(c).filter(Boolean), around = []; for (let k = c - 4; k <= c + 4; k++) if (k !== c) around.push(...clear(k))
+      const near = around.length > 5 ? around : sure, usual = Math.max(typical * 0.2, around.length > 5 ? middle(around.map(s => s.contrast)) : 0) || 1, plastic = middle(near.map(s => s.edge)), deep = plastic - middle(near.map(s => s.mid))
       let n = 0
       for (const s of own) {
-        const value = Math.max(-0.35, Math.min(1, (s.shape - 0.35) / 0.5))
-        const odd = usual && value > 0 ? Math.abs(Math.log((s.contrast + 1e-3) / usual)) : 0
-        n += value * Math.exp(-((odd / 0.5) ** 2))
+        const value = Math.min(1, (s.shape - 0.35) / 0.5), odd = Math.log((s.contrast + 1e-3) / usual)
+        if (value > 0) { n += value * Math.exp(-((odd / 0.5) ** 2)); continue }
+        // No hole to be seen. Under parts and wires, which stand out as much as holes do, there may be one; bare plastic or a table has none.
+        if (!ending) { if (s.contrast <= typical * 0.5) n += Math.max(-0.35, value); continue }
+        // Where the board ends is a question of every row: a flat part or a table says more than a wire, bare plastic in the very place of a hole most.
+        const flat = Math.max(0, Math.min(1, (0.4 - odd) / 0.7)), bare = Math.max(0, 1 - Math.abs(s.mid - plastic) / (deep * 0.5 || 1)); n -= 0.1 + 0.4 * flat * (1 + bare)
       }
       memo.set(c, own.length >= 5 ? n * 10 / own.length : null)
     }
     return memo.get(c)
   }
+}
+
+// Breadboards come in a few lengths. Slide each known length along the strip and
+// keep the placement that explains the picture: holes inside, no holes outside. lead: by
+// how much it does that better than the next one. With little lead the ends are in doubt.
+function placeColumns(likeness, lo, hi, boards = Object.values(BOARDS)) {
+  const evidence = rowEvidence(likeness, lo, hi, true)
   const outside = c => 1.6 * Math.max(0, evidence(c) || 0)
   // The matched spots may end early, or run on into a patterned table: find the full
   // columns themselves, so that the true ends are among the placements tried.
@@ -360,27 +422,27 @@ function placeColumns(likeness, lo, hi, boards = Object.values(BOARDS)) {
   let first = lo, last = hi
   while (first < last && (evidence(first) ?? 9) < 2) first++
   while (last > first && (evidence(last) ?? 9) < 2) last--
-  const beside = railEvidence(likeness, lo - 66, hi + 66)
-  let best = null
+  const beside = railEvidence(likeness, lo - 66, hi + 66), phase = railPhase(likeness, lo, hi)
+  let best = null, next = -Infinity
   for (const board of boards) {
     const length = board.columns
     const starts = [lo, hi - length + 1, first, last - length + 1]
     for (let o = Math.min(...starts) - 4; o <= Math.max(...starts) + 4; o++) {
-      let score = 0, empty = 0, hidden = 0
-      for (let c = o; c < o + length; c++) {
-        const n = evidence(c)
-        if (n === null) { hidden++; score -= 0.5; continue }
-        // A column with no holes at all speaks against this placement.
-        score += n < 2 ? n - 2 : n; if (n < 1) empty++
-      }
+      if (!railsFit(phase, o, board)) continue
+      let score = 0, hidden = 0, run = 0
+      // Rows without holes side by side are one part, or one table: after the first the others say little more. Bare plastic does.
+      for (let c = o; c < o + length; c++) { const n = evidence(c); if (n === null) hidden++; run = n < -2 && n >= -5 ? run + 1 : 0; score += run > 1 ? -1 : n ?? -0.5 }
       for (let k = 1; k <= 4; k++) score -= outside(o - k) + outside(o + length - 1 + k)
       for (let c = lo; c <= hi; c++) if (c < o - 4 || c > o + length + 3) score -= outside(c)
       score += beside(o, board)
-      if (!best || score > best.score) best = { score, first: o, columns: length, boardId: board.id, empty, hidden }
+      if (!best || score > best.score) { next = best?.score ?? next; best = { score, first: o, columns: length, boardId: board.id, hidden } } else if (score > next) next = score
     }
   }
-  return best
+  return best && { ...best, lead: best.score - next }
 }
+
+// By which part of a step do places lie beside whole numbers, and how well do they agree on it?
+function inStep(places) { let c = 0, s = 0; for (const x of places) { c += Math.cos(x * 2 * Math.PI); s += Math.sin(x * 2 * Math.PI) } return { by: Math.atan2(s, c) / (2 * Math.PI), sure: Math.hypot(c, s) / (places.length || 1) } }
 
 // Follow the strip column by column, starting where the holes are seen best. Parts often
 // cover a band across the middle and a lens bends the board a little, so the place of the
@@ -391,9 +453,10 @@ function followStrip(H, points) {
   const place = M => { const inverse = invert(M); return inverse ? points.map(p => { const [a, b] = apply(inverse, p.x, p.y); return { p, a, b } }) : [] }
   const take = (placed, lo, hi, reach, da = 0, db = 0) => {          // the nearest spot of every hole in these columns
     const best = new Map()
-    for (const q of placed) { const a = q.a - da, b = q.b - db, u = Math.round(a), v = Math.round(b), e = Math.hypot(a - u, b - v); if (u < lo || u > hi || e > reach || !rows.has(v)) continue; const key = u * 64 + v, old = best.get(key); if (!old || e < old.e) best.set(key, { u, v, p: q.p, e }) }
+    for (const q of placed) { const a = q.a - da, b = q.b - db, u = Math.round(a), v = Math.round(b), e = Math.hypot(a - u, b - v); if (u < lo || u > hi || e > reach || !rows.has(v)) continue; const key = u * 64 + v, old = best.get(key); if (!old || e < old.e) best.set(key, { u, v, p: q.p, e, du: q.a - u, dv: q.b - v }) }
     return [...best.values()]
   }
+  const offFrom = (M, list) => { const inverse = M && invert(M); return inverse ? list.reduce((sum, { u, v, p }) => { const [a, b] = apply(inverse, p.x, p.y); return sum + Math.hypot(a - u, b - v) }, 0) / list.length : Infinity }   // in holes
   const all = take(place(H), -140, 140, 0.15), count = new Map(), wide = 10; for (const s of all) count.set(s.u, (count.get(s.u) || 0) + 1)
   let start = 0, most = 0
   for (const u of count.keys()) { let n = 0; for (let k = 0; k < wide; k++) n += count.get(u + k) || 0; if (n > most) { most = n; start = u } }
@@ -405,21 +468,25 @@ function followStrip(H, points) {
       if (!placed) { const near = known.filter(s => Math.abs(s.u - edge) < 14), M = fit([...known, ...near, ...near, ...near]); if (!M) break; placed = place(M) }
       const next = edge + d * (gap + 1)
       if (!gap) {
-        const column = take(placed, next, next, 0.28)
+        // A bent lens carries the holes off a flat grid, with every column a little more: the next one is sought where the last two lie.
+        const last = take(placed, Math.min(edge, edge - d), Math.max(edge, edge - d), 0.45), drift = k => last.reduce((sum, s) => sum + s[k], 0) / (last.length || 1)
+        const column = take(placed, next, next, 0.28, drift('du'), drift('dv'))
         if (column.length >= 3) { known.push(...column); edge = next; placed = null } else gap = 1
         continue
       }
-      // Beyond a covered band all columns may be off by the same part of a step.
+      // Beyond a covered band all columns may be off by the same part of a step, and one more or one less may lie under
+      // it: the count is right with which all of it is one flat board. With print on a part neither is better.
       const lo = d > 0 ? next : next - 7, hi = lo + 7, ahead = placed.filter(q => q.a > lo - 0.5 && q.a < hi + 0.5 && q.b > -0.5 && q.b < LAST_V + 0.5)
-      const middle = k => { let c = 0, s = 0; for (const q of ahead) { c += Math.cos(q[k] * 2 * Math.PI); s += Math.sin(q[k] * 2 * Math.PI) } return { by: Math.atan2(s, c) / (2 * Math.PI), sure: Math.hypot(c, s) / (ahead.length || 1) } }
-      const a = middle('a'), b = middle('b'), found = ahead.length >= 24 && a.sure > 0.6 && b.sure > 0.6 ? take(placed, lo, hi, 0.25, a.by, b.by) : []
-      if (found.length >= 24) { known.push(...found); edge = d * Math.max(...found.map(s => d * s.u)); gap = 0; placed = null } else gap++
+      const a = inStep(ahead.map(q => q.a)), b = inStep(ahead.map(q => q.b)), found = Math.min(a.sure, b.sure) > 0.6 && ahead.length * Math.min(a.sure, b.sure) ** 2 > 8.6 ? take(placed, lo, hi, 0.25, a.by, b.by) : []
+      const ways = found.length < 10 ? [] : [0, Math.sign(a.by)].map(k => { const more = found.map(s => ({ ...s, u: s.u + k })); return { more, off: offFrom(fit([...known, ...more]), more) } }).sort((p, q) => p.off - q.off)
+      if (ways.length && ways[0].off < ways[1].off * 0.7) { known.push(...ways[0].more); edge = d * Math.max(...ways[0].more.map(s => d * s.u)); gap = 0; placed = null } else gap++
     }
   }
   return { H: fit(known) || H, known }
 }
 
-function normalise({ fit, pattern, radius, points, gray }, w, h) {
+const ENOUGH = 20                 // what the holes of two full rows say; pictures without a board stay far below
+function normalise({ fit, pattern, points, gray }, w, h) {
   const { across, along } = pattern; let { off } = pattern
   const rows = new Set(Object.values(ROW_V))
   let H = fit.H
@@ -434,25 +501,28 @@ function normalise({ fit, pattern, radius, points, gray }, w, h) {
   const strip = followStrip(H, points); H = strip.H
   const columnsSeen = strip.known.map(s => s.u).sort((a, b) => a - b)
   const lo = columnsSeen[Math.floor(columnsSeen.length * 0.01)], hi = columnsSeen[Math.ceil(columnsSeen.length * 0.99) - 1]
-  const likeness = makeLikeness(gray, w, h, H, strip.known.map(s => [s.u, s.v]))
-  const placed = placeColumns(likeness, lo, hi)
-  if (!placed || placed.empty > placed.columns * 0.6) return null
-  const { first, columns, boardId, hidden } = placed
+  // A bent lens carries the ends off the flat grid by half a hole, where plastic lies. So every place is looked at where the holes that were followed put it.
+  const bend = fitWarp(mul(H, shift(lo, 0)), hi - lo + 1, strip.known.map(({ u, v, p }) => [u - lo, v, p.x, p.y]), 0.9), truly = (u, v) => { if (!bend) return [u, v]; const c = Math.max(lo, Math.min(hi, u)), [a, b] = bend(c - lo, v); return [u + a - (c - lo), b] }
+  const look = makeLikeness(gray, w, h, H, strip.known.map(s => truly(s.u, s.v))), placed = placeColumns((u, v) => look(...truly(u, v)), lo, hi)
+  if (!placed || placed.score < ENOUGH) return null
+  const { first, columns, boardId, hidden, lead } = placed
   H = mul(H, shift(first, 0))                    // column 1 at u=0
+  let walked = strip.known.map(({ u, v, p }) => [u - first, v, p.x, p.y]).filter(([u]) => u >= 0 && u < columns)
   // No mirror images: board (u right, v down) must turn the same way as pixels.
   const [x0, y0] = apply(H, 0, 0), [x1, y1] = apply(H, 1, 0), [x2, y2] = apply(H, 0, 1)
-  if ((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) < 0) H = mul(H, [-1, 0, columns - 1, 0, 1, 0, 0, 0, 1])
+  if ((x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) < 0) { H = mul(H, [-1, 0, columns - 1, 0, 1, 0, 0, 0, 1]); walked = walked.map(([u, ...rest]) => [columns - 1 - u, ...rest]) }
   H = H.map(v => v / H[8])
-  return { H, columns, boardId, hidden, inliers: fit.pairs.length, strip: onStrip.length, error: fit.err, radius, points, gray, spots: matchSpots(H, columns, points) }
+  return { H, columns, boardId, hidden, lead, inliers: fit.pairs.length, strip: onStrip.length, error: fit.err, points, gray, walked, spots: matchSpots(H, columns, points) }
 }
 
-// Every dark spot that sits on a strip hole, as [u, v, x, y].
-export function matchSpots(H, columns, points, reach = 0.34) {
+// Every dark spot that sits on a strip hole, as [u, v, x, y]. bend: how the lens bends the board, as far as that is known.
+export function matchSpots(H, columns, points, reach = 0.34, bend = null) {
   const inverse = invert(H); if (!inverse) return []
   const rows = new Set(Object.values(ROW_V)), best = new Map()
   for (const p of points) {
-    const [a, b] = apply(inverse, p.x, p.y), u = Math.round(a), v = Math.round(b)
-    if (u < 0 || u >= columns || !rows.has(v)) continue
+    let [a, b] = apply(inverse, p.x, p.y); if (a < -2 || a > columns + 1 || b < -2 || b > LAST_V + 2) continue
+    if (bend) { const s = a, t = b; for (let k = 0; k < 2; k++) { const [x, y] = bend(a, b); a += s - x; b += t - y } }
+    const u = Math.round(a), v = Math.round(b); if (u < 0 || u >= columns || !rows.has(v)) continue
     const e = Math.hypot(a - u, b - v); if (e > reach) continue
     const key = u * 64 + v; const old = best.get(key)
     if (!old || e < old.e) best.set(key, { e, spot: [u, v, p.x, p.y] })
@@ -485,11 +555,8 @@ export const shiftGrid = (H, du, dv) => { const R = mul(H, shift(du, dv)); retur
 // The board frame moved along the strip by whole columns.
 export const slideColumns = (H, by) => { const R = mul(H, shift(by, 0)); return R.map(v => v / R[8]) }
 
-// Spots for a board whose place in the last frame is known: much cheaper than searching.
-export function spotsNear(frame, radius) {
-  const { data, width: w, height: h } = frame, gray = toGray(data, w * h)
-  return { gray, points: darkBlobs(gray, integral(gray, w, h), integralSquares(gray, w, h), w, h, radius) }
-}
+// The spots of one size only.
+export function spotsNear(frame, radius) { const { gray, at } = spotFinder(frame); return { gray, points: at(radius) } }
 
 // The same board seen with row a on top is the same plane turned by 180 degrees.
 export const turnAround = (H, columns) => { const R = mul(H, [-1, 0, columns - 1, 0, -1, LAST_V, 0, 0, 1]); return R.map(v => v / R[8]) }

@@ -4,9 +4,10 @@ const middle = list => list.sort((a, b) => a - b)[list.length >> 1], vivid = c =
 const pixel = ({ data, width, height }, [x, y]) => { const i = Math.round(x), j = Math.round(y); return i < 0 || j < 0 || i >= width || j >= height ? null : [...data.subarray((j * width + i) * 4, (j * width + i) * 4 + 3)] }
 
 // Along a line, from `skip` pixels on: what is plugged in may have a housing of another colour.
-export function tintAlong(frame, line, skip = 0) {
+// Places for which `covered` says yes show something else.
+export function tintAlong(frame, line, skip = 0, covered = () => false) {
   const seen = []; let s = 0
-  line.forEach((p, k) => { if (k) s += Math.hypot(p[0] - line[k - 1][0], p[1] - line[k - 1][1]); if (s >= skip) { const c = pixel(frame, p); if (c) seen.push(c) } })
+  line.forEach((p, k) => { if (k) s += Math.hypot(p[0] - line[k - 1][0], p[1] - line[k - 1][1]); if (s >= skip && !covered(p)) { const c = pixel(frame, p); if (c) seen.push(c) } })
   return seen.length < 3 ? null : hex([0, 1, 2].map(k => middle(seen.map(c => c[k]))))
 }
 

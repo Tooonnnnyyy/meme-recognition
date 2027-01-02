@@ -23,35 +23,40 @@ So far it checks one circuit: one LED, one resistor, two wires to an Arduino.
 - A leg nobody can see counts as right until somebody has looked. The page says so each time, and says where to look.
 - With several legs wrong it goes from the pin on, one at a time, and says how many are left. When every leg was seen,
   no step puts the LED on the pin without its resistor. In a short circuit it first says to unplug the cable.
-- Numbers that cannot be read: one question ("Is the hole in the yellow ring printed a20?").
-- Rails of long boards are sometimes cut in the middle. Where that decides the answer, the page asks.
+- Numbers that cannot be read: one question ("Is the hole in the yellow ring printed a20?"). If not, the person taps two
+  holes by their number, or says what two ringed holes are called, and the page counts on from there. Some boards print 0
+  on their second row; the first one is then called "the hole before a0".
+- Rails of long boards are sometimes cut in the middle. Where that decides the answer, the page asks. Rails that were not
+  seen in the photo are not drawn; if their colours could not be read, the page says "the outer row of holes beside j" instead of "red".
 - Where the holes do not fit, the person taps the four corner holes; the grid is then pulled onto the real holes.
 - After the answer, **3D** lifts the board out of the photo, to look at it from the side. Taken from the photo: the
-  table, where the phone stood, every hole, the way of the two wires and the colours of the parts. Drawn from a model:
-  the metal strips, the resistor and the lamp, standing in the holes that were marked. What the board hid stays dark.
+  table, where the phone stood, every hole, the way of the two wires to where they leave the picture, and the colours of
+  the parts. Made up: how high the wires run. Drawn from a model: the metal strips, the resistor and the lamp, standing in
+  the holes that were marked. What the board hid stays dark.
 
 ## What was measured
 
-**Labelled photos.** Ten photos by strangers, found on the web and labelled by hand, none of them used for training
-(they are not in this repository). On eight of them the program is sure where the board is. On the ninth it asks the
-person whether the holes fit, on the tenth it finds nothing and asks for the corners. On those eight:
+All photos below were found on the web; none is in this repository and none was used for training. They were decoded by
+Chromium, as the page does it.
+
+**Ten photos labelled by hand.** The program finds all ten boards. On one it cannot read the row numbers and asks.
 
 | Question | Result |
 | --- | --- |
-| Right marks that were questioned | 0 of 133 |
-| Marks one row off that were noticed | 142 of 212 (67%), always with the right hole named |
-| Labelled holes that carry the name printed on the board | 141 of 141 |
+| Labelled holes that carry the name printed on the board | 157 of 157, on the nine boards whose numbers were read |
+| Right marks that the second look questioned | 1 of 172. In the photo that hole is empty, so the label is probably wrong |
+| Marks one row off that the second look noticed | 162 of 272 (60%), 161 times with the right hole named |
 
-**More photos from the web**, without labels, checked by eye:
+**Sixty photos nobody had looked at before**, 43 with a board and 17 without. At that time the program found 36 boards and
+was sure of 27: 20 of these had every hole right, 6 missed or added rows at one end, 1 was wrong; rails included, 15 of the
+27 were right in everything. It was sure of no picture without a board. What went wrong there was then repaired, so the
+numbers of today are no fair test any more: on the same photos it now finds 38 boards and is sure of 34.
 
-| Question | Result |
-| --- | --- |
-| Real boards found | 36 of 46 for sure, 1 with a question, 9 not found (the page asks for the corners) |
-| Row numbers read | 49 of 69 boards, all as printed. Not read: 11 small boards without rails and 9 others, 4 of them without print |
-| Pictures without a breadboard taken for one | 0 of 21 |
+**Older photos**, looked at many times while the program was built: 39 of 46 boards found (the other seven show the back of
+a board, a ribbon of wires, a perforated board or are thumbnails), 0 of 21 pictures without a board taken for one. At
+least 12 of the 46 come from one tutorial series, and ten are the labelled ones again.
 
-These are not 69 independent boards: at least 12 come from one tutorial series, and some are the labelled photos again.
-Most of them were looked at while the reader was being built.
+Where the program is not sure, the page asks whether the dots fit; where it finds nothing, it asks for the four corners.
 
 **The advice**, checked against a second, separately written circuit check:
 

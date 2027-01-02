@@ -32,8 +32,11 @@ function wire(part, [a, b]) {
 
 // A wire to somewhere outside the picture: it goes into one hole and its other end is open.
 export function makeLead(points, color, first) {
-  const g = new THREE.Group(), [hole] = points, run = [V(hole.x, hole.y - 0.1, hole.z), ...points.slice(1)], pin = shade(new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.9, 0.25), steel())); pin.position.set(hole.x, hole.y - 0.9, hole.z)
-  g.add(pin, shade(tube(run, 0.24, plastic(color, 0.42), 90))); const all = sample(line([V(hole.x, hole.y + DEEP, hole.z), ...run]), 90)
+  const g = new THREE.Group(), [hole] = points, run = [V(hole.x, hole.y - 0.1, hole.z), ...points.slice(1)], far = run.reduce((s, p, k) => s + (k ? p.distanceTo(run[k - 1]) : 0), 0), fine = Math.max(90, Math.round(far * 3)), pin = shade(new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.9, 0.25), steel())); pin.position.set(hole.x, hole.y - 0.9, hole.z)
+  // Nobody knows how it goes on, so its last bit fades away.
+  const way = new THREE.CatmullRomCurve3(run, false, 'catmullrom', 0.5), END = Math.min(2.5, far / 4), at = (a, b, n) => Array.from({ length: n + 1 }, (_, k) => way.getPointAt(a + (b - a) * k / n)), cut = 1 - END / far, steps = 12, round = 11, pale = plastic(color, 0.42), end = tube(at(cut, 1, steps), 0.24, pale, steps)
+  const fade = new Float32Array((steps + 1) * round * 4).fill(1); for (let k = 0; k < fade.length / 4; k++) fade[k * 4 + 3] = 1 - Math.floor(k / round) / steps; end.geometry.setAttribute('color', new THREE.BufferAttribute(fade, 4)); Object.assign(pale, { vertexColors: true, transparent: true, depthWrite: false }); end.renderOrder = -1
+  g.add(pin, shade(tube(at(0, cut, fine), 0.24, plastic(color, 0.42), fine)), end); const all = sample(line([V(hole.x, hole.y + DEEP, hole.z), ...run]), fine)
   return { group: g, path: (i, j) => ((i < j) === first ? all : [...all].reverse()) }
 }
 

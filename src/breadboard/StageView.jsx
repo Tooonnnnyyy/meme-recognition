@@ -43,7 +43,7 @@ export function StageView({ boardId = 'half', rails = null, parts, view, fix, xr
 export function pinTags(nameOf, stage, box, fix) {
   if (!box) return
   const [wrong, right, over] = box.children, a = fix?.from && stage.project(fix.from), b = fix?.to && stage.project(fix.to), leftToRight = a && b && b.x >= a.x
-  const put = (el, text, at, side) => { const on = Boolean(text && at?.seen); el.classList.toggle('on', on); if (!on) return; if (el.textContent !== text) el.textContent = text; el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(${side < 0 ? 'calc(-100% - 9px)' : side > 0 ? '9px' : '-50%'}, ${side ? '8px' : '18px'})` }
+  const put = (el, text, at, side) => { const on = Boolean(text && at?.seen); el.classList.toggle('on', on); if (!on) return; if (el.textContent !== text) el.textContent = text; el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(${side < 0 ? 'calc(-100% - 9px)' : side > 0 ? '9px' : '-50%'}, ${side ? '8px' : '18px'})`; const w = el.offsetWidth, x = at.x + (side < 0 ? -w - 9 : side > 0 ? 9 : -w / 2), y = at.y + (side ? 8 : 18); el.box = [x, y, x + w, y + el.offsetHeight] }
   put(wrong, a && nameOf(fix.from), a, leftToRight ? -1 : 1); put(right, b && nameOf(fix.to), b, leftToRight ? 1 : -1)
   const h = stage.hovered; put(over, h && h !== fix?.from && h !== fix?.to ? nameOf(h) : '', h && stage.project(h), 0)
 }

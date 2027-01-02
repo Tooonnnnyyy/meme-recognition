@@ -25,10 +25,14 @@ export const BOARDS = {
   mini: { id: 'mini', columns: 17, railGroups: 0, railStart: 0, size: [18.5, 13.8], splitRails: false },
 }
 
+// Some makers give the long board a 64th row, with the rails in the middle all the same. Nobody counts that many, so
+// no list offers this kind: whoever looks for a long board takes 63 rows, and the rails in the photo show the last one.
+Object.defineProperty(BOARDS, 'full64', { value: { ...BOARDS.full, id: 'full64', columns: 64, railStart: 2.5, size: [66, 21.6] } })
+
 // On some long boards every rail is cut in the middle, and on a photo the two kinds look
 // alike. So nothing that looks for a board knows this one: a person has to say so.
-const CUT = { split: { ...BOARDS.full, id: 'split', splitRails: true } }
-export const kindOf = boardId => BOARDS[boardId] || CUT[boardId]
+const CUT = { split: { ...BOARDS.full, id: 'split', splitRails: true }, split64: { ...BOARDS.full64, id: 'split64', splitRails: true } }
+export const kindOf = boardId => BOARDS[boardId] || CUT[boardId], cutOf = boardId => (boardId === 'full64' ? 'split64' : 'split')
 
 // With column 1 on the left and row j on top, every printed board checked reads
 // minus, plus above the strip and minus, plus below it.
@@ -38,6 +42,12 @@ export const RAILS = {
   'B-': { v: LAST_V + RAIL_NEAR, sign: '-' },
   'B+': { v: LAST_V + RAIL_FAR, sign: '+' },
 }
+
+// A rail that the photo does not show is taken to lie like the other one. It may be there, hidden, and it may
+// not: so nothing is drawn of it until somebody finds a leg in it. rails: what was seen of them, top and bottom.
+const SIDES = { T: 'top', B: 'bottom' }
+export const guessedAt = (rails, id) => rails?.[SIDES[id[0]]]?.score === 0
+export const provenBy = (rails, holes) => holes.reduce((now, id) => (id && guessedAt(now, id) ? { ...now, [SIDES[id[0]]]: { ...now[SIDES[id[0]]], score: 1 } } : now), rails)
 
 export function railColumns(board) {
   const out = []

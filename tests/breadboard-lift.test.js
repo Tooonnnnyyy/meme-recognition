@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import * as THREE from 'three'
 import { framed, gathered, onLevel, photoCamera, sideCamera } from '../src/breadboard/scene/camera.js'
 import { eyeOf, pieceOf } from '../src/breadboard/scene/eye.js'
+import { hang } from '../src/breadboard/scene/lead.js'
 
 // A made-up phone above a half-size board: turned, tilted, 46 holes away.
 const W = 1280, HH = 720, F = 1000, C = 30, CSS = [900, 560], FIT = { scale: 1.7, x: -420, y: -160 }
@@ -68,4 +69,25 @@ test('a piece cut from the photo and enlarged lies in the window exactly as well
     const [u, v] = shown(camera, p); assert.ok(Math.hypot(u - (a * FIT.scale + FIT.x), v - (b * FIT.scale + FIT.y)) < 0.01)
   }
   assert.deepEqual(framed(FIT), FIT); assert.deepEqual(pieceOf(whole), whole)
+})
+
+// The board of these photos as a box, and a wire laid out in the scene, as the phone sees it.
+const BOX = new THREE.Box3(new THREE.Vector3(-16, -3.35, -10.5), new THREE.Vector3(16, 0, 10.5)), P3 = (...q) => new THREE.Vector3(...q)
+function wired(tilt, turn, way) {
+  const { H, stood } = photo(tilt, turn), P = eyeOf(H, C, W, HH, F), line = []; for (let k = 0; k + 1 < way.length; k++) for (let t = 0; t < 1; t += 0.05) line.push(through(P, way[k].clone().lerp(way[k + 1], t))); line.push(through(P, way.at(-1)))
+  const [a, b] = [through(P, P3(0, 0, 0)), through(P, P3(1, 0, 0))]; return { P, line, at: { phone: stood, box: BOX, pitch: Math.hypot(a[0] - b[0], a[1] - b[1]) } }
+}
+const WAYS = { 'over the far long side': [P3(2, 0, -3), P3(3, 0.5, -8), P3(4, -3.35, -17), P3(8, -3.35, -22)], 'over the near long side': [P3(2, 0, 3), P3(1, 0.5, 9), P3(0, 0.5, 11.5), P3(-1, -3.35, 17), P3(-3, -3.35, 21)], 'over the end': [P3(10, 0, 2), P3(15, 0.5, 1), P3(21, -3.35, 2), P3(26, -3.35, 1)] }
+
+test('a wire stays where the photo shows it, above the board, and comes down to the table beside it', () => {
+  for (const [name, way] of Object.entries(WAYS)) for (const [tilt, turn] of VIEWS) {
+    const { P, line, at } = wired(tilt, turn, way), { points, edge, landed } = hang(P, line, way[0], at), said = `${name}, ${tilt} ${turn}`; assert.ok(points[0].equals(way[0])); assert.ok(edge > 0 && landed > edge && landed < line.length, said)
+    for (const p of points) { const [x, y] = through(P, p); assert.ok(Math.min(...line.map(q => Math.hypot(q[0] - x, q[1] - y))) < 0.6, `${said}: off its way`); assert.ok(p.y >= 0 || !BOX.containsPoint(p), `${said}: through the board at ${p.toArray().map(v => v.toFixed(1))}`) }
+    assert.ok(Math.max(...points.map(p => p.y)) > 1.2, `${said}: runs above the board`); assert.ok(Math.abs(points.at(-1).y - (BOX.min.y + 0.24)) < 0.05, `${said}: ends at ${points.at(-1).y.toFixed(2)}`)
+    for (let k = 1; k < points.length; k++) assert.ok(points[k].distanceTo(points[k - 1]) < 4, `${said}: a jump of ${points[k].distanceTo(points[k - 1]).toFixed(1)}`)
+  }
+})
+
+test('a wire that is lost on the board ends in the air, not on the board', () => {
+  const { P, line, at } = wired(0.5, 0.2, [P3(-8, 0, 2), P3(-2, 0, 0), P3(4, 0, -2)]), { points, edge } = hang(P, line, P3(-8, 0, 2), at); assert.equal(edge, -1); assert.ok(points.at(-1).y > 3, points.at(-1).y.toFixed(2))
 })

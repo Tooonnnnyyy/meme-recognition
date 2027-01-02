@@ -22,6 +22,12 @@ test('where the printed lines beside a rail tell nothing, it goes by its place a
   const fix = { reason: 'other-rail', from: 'T-3', to: 'T+5' }; assert.equal(whyWrong(en, fix, [], plain), 'These two places are not joined under the plastic.'); assert.equal(whyWrong(en, { ...fix, from: 'B-3', to: 'B+5' }, [], plain), 'The red line and the blue line are two separate rails.')
 })
 
+test('a row that lies before the printed 0 has no number of its own, so its holes go by the one beside them', () => {
+  const zero = { ...found, print: { by: -2, flipped: false, side: null } }; assert.equal(holeName(en, zero, 'a2'), 'a0'); assert.equal(holeName(en, zero, 'a1'), 'the hole before a0'); assert.equal(holeName(zh, zero, 'f1'), 'f0 前面那个孔')
+  assert.equal(holeTag(en, zero, 'a1'), 'before a0'); assert.equal(holeTag(zh, zero, 'a1'), 'a0 前'); assert.equal(fromTo(en, 'shift', zero, { end: 'short', from: 'a1', to: 'a3' }, true), 'Move the short leg of the LED from the hole before a0 to a1.')
+  assert.equal(fromTo(zh, 'shift', zero, { end: 'short', from: 'a3', to: 'a1' }, true), '把灯的短脚从 a1 挪到 a0 前面那个孔。')
+})
+
 test('what to move where reads well in both languages, also between two rails', () => {
   assert.equal(fromTo(zh, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, true), '把灯的短脚从 c14 挪到 c15。'); assert.equal(fromTo(zh, 'shift', found, { end: 'ground', from: 'T-3', to: 'B-3' }, true), '把接 GND 的线从 j 旁边的蓝线挪到 a 旁边的蓝线。')
   assert.equal(fromTo(en, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, false), 'Move this leg of the LED from c14 to c15.')

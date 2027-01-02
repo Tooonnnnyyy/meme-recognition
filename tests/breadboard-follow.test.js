@@ -60,4 +60,36 @@ test('a leg that is moved keeps its way, and only its last bit goes to the new h
   const back = ways.lineOf({ id: 'resistor', ends: ['c10', 'c16'] }, 'c16', 'c10'); assert.deepEqual(back.at(-1), line[0]); assert.equal(ways.lineOf({ id: 'lamp', ends: ['d17', 'd16'] }, 'd17', 'd16'), null)
 })
 
+test('a wire and a resistor leg side by side in one strip: each keeps to itself', () => {
+  const wire = [[6, 2], [6.6, 0.4], [7.4, -2.5], [8, -6]], leg = [[6, 3], [9, 5], [13, 8], [17, 10.4], [17.4, 9]], head = [14, 3]
+  const f = follower(cutWith([{ r: 0.14, color: [176, 172, 160], points: leg }, { r: 0.42, color: [214, 180, 130], points: [[12.4, 7.6], [14.4, 8.9]] }, { r: 0.75, color: [32, 30, 34], points: [[6, 2], [6.6, -0.6]] }, { r: 0.75, color: [36, 34, 38], points: [[7.6, 1.6], [8.1, -1]] }, { r: 0.75, color: [36, 34, 38], points: [[5.2, 0.9], [5.6, -1]] }, { r: 0.3, color: [226, 50, 96], points: wire.slice(1) }, { r: 0.12, color: [170, 168, 160], points: [[12, 4], head, [14, 7]] }, { r: 0.9, color: [226, 30, 30], points: [head, [15, 2.4]] }]), W, H, lens)
+  const ways = f.trace([{ id: 'w', type: 'wire', ends: ['pin:13', 'h7'] }, { id: 'r', type: 'resistor', ends: ['g7', 'c18'] }, { id: 'l', type: 'led', ends: ['f13', 'e15'] }]), w = ways.lineOf({ id: 'w' }, 'h7'), r = ways.lineOf({ id: 'r' }, 'g7')
+  assert.ok(off(w, wire) < 0.6, `wire ${off(w, wire).toFixed(2)}`); assert.ok(r, 'the resistor is found'); assert.ok(off(r, leg) < 0.6, `resistor ${off(r, leg).toFixed(2)}`)
+})
+
+test('a resistor whose legs cannot be seen is not drawn along a wire that runs beside it', () => {
+  const wire = [[20, 14.8], [13, 11], [4, 6.2], [0, 4]], f = follower(cutWith([{ r: 0.45, color: [34, 33, 36], points: wire }, { r: 0.42, color: [90, 160, 205], points: [[6.4, 8.3], [6.2, 9.8]] }]), W, H, lens)
+  const ways = f.trace([{ id: 'w', type: 'wire', ends: ['pin:GND', 'B-16'] }, { id: 'r', type: 'resistor', ends: ['c11', 'a14'] }]); assert.equal(ways.lineOf({ id: 'r' }, 'c11'), null)
+})
+
+test('a wire that loops back is followed all the way to the edge', () => {
+  const wire = [[20, 9], [12, 8], [8, 5], [8, 2], [12, 0], [20, -1], [31, -2.5]], f = follower(cutWith([{ r: 0.3, color: [200, 60, 50], points: wire }]), W, H, lens), line = f.trace([{ id: 'w', type: 'wire', ends: ['pin:13', 'c21'] }]).lineOf({ id: 'w' }, 'c21')
+  assert.ok(off(line, wire) < 0.6, off(line, wire).toFixed(2)); const end = lens.at(29, -2.2); assert.ok(Math.hypot(line.at(-1)[0] - end[0], line.at(-1)[1] - end[1]) < 2.5 * 24, `ends at ${line.at(-1).map(Math.round)}, the edge is at ${end.map(Math.round)}`)
+})
+
+// As the cut-out is beside the board: nothing is cut out there, but the picture goes on.
+function onTable(shapes, table) {
+  const cut = cutWith(shapes); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = (y * W + x) * 4; if (!cut[q + 3]) cut.set([...table, 0], q); if (x > lens.at(30, 5)[0]) cut[q + 3] = 60 } return cut
+}
+test('beside the board a wire is followed by its colour, and not along a table that looks the same', () => {
+  const wire = [[24, 9], [27, 7], [30, 6], [32, 4.4], [33.6, 4]], shape = [{ r: 0.3, color: [200, 60, 50], points: wire }], trace = table => follower(onTable(shape, table), W, H, lens).trace([{ id: 'w', type: 'wire', ends: ['pin:13', 'c25'] }]).lineOf({ id: 'w' }, 'c25')
+  const line = trace([206, 204, 198]); assert.ok(off(line, wire) < 0.5, off(line, wire).toFixed(2)); const end = lens.at(33, 4.1); assert.ok(Math.hypot(line.at(-1)[0] - end[0], line.at(-1)[1] - end[1]) < 1.2 * 24, `ends at ${line.at(-1).map(Math.round)}, seen until ${end.map(Math.round)}`)
+  const lost = trace([200, 60, 50]), edge = lens.at(30, 6); assert.ok(Math.hypot(lost.at(-1)[0] - edge[0], lost.at(-1)[1] - edge[1]) < 2 * 24, `goes on to ${lost.at(-1).map(Math.round)}`)
+})
+
+test('the line through a resistor runs through the middle of its body', () => {
+  const way = [[9, 9], [10.2, 12.1], [14.4, 12.1], [15.4, 9]], f = follower(cutWith([{ r: 0.13, color: [170, 168, 160], points: way }, { r: 0.6, color: [214, 180, 130], points: [[10.8, 12.6], [13.8, 12.6]] }]), W, H, lens), line = f.trace([{ id: 'r', type: 'resistor', ends: ['c10', 'c16'] }]).lineOf({ id: 'r' }, 'c10')
+  for (const u of [11.6, 12.3, 13]) { const [x] = lens.at(u, 12.6), near = line.reduce((a, b) => (Math.abs(b[0] - x) < Math.abs(a[0] - x) ? b : a)); assert.ok(Math.abs(near[1] - lens.at(u, 12.6)[1]) < 0.22 * 24, `${u}: ${((near[1] - lens.at(u, 12.6)[1]) / 24).toFixed(2)}`) }
+})
+
 test('with nothing to follow it says so', () => { const f = follower(cutWith([]), W, H, lens); assert.equal(f.lineOf({ type: 'resistor' }, 'c10', 'c15'), null); assert.equal(f.lamp(['d16', 'd17']), null); assert.equal(f.lineOf({ type: 'wire' }, 'c10', 'pin:GND'), null) })

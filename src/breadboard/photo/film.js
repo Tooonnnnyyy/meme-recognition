@@ -39,10 +39,10 @@ export function metalOf(lens, boardId, hole) {
   return { net, outline, springs, ends: [at(lo - OVER, 0), at(hi + OVER, 0)], middle: at((lo + hi) / 2, 0) }
 }
 
-// One hole per clip, for everything that can be seen between two columns.
-export function clipsBetween(boardId, from, to) {
+// One hole per clip, for everything that can be seen between two columns. there: does the photo show this hole's rail?
+export function clipsBetween(boardId, from, to, there = () => true) {
   const board = getBoard(boardId), seen = new Map()
-  for (const h of board.holes) if (!seen.has(h.net) && (h.kind === 'rail' || (h.u >= from && h.u <= to))) seen.set(h.net, h.id)
+  for (const h of board.holes) if (!seen.has(h.net) && (h.kind === 'rail' ? there(h.id) : h.u >= from && h.u <= to)) seen.set(h.net, h.id)
   return [...seen.values()]
 }
 

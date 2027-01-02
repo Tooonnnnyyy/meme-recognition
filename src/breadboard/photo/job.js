@@ -2,7 +2,7 @@
 import { decodeModel, readCells } from '../vision/reader.js'
 import { sheetFeatures } from '../vision/sheets.js'
 import { busyPart, findInPhoto, foundBy } from './read.js'
-import { asPrinted, resized } from './rows.js'
+import { alike, asPrinted, endsRight, resized } from './rows.js'
 import { oddsOf } from './second.js'
 import { readPrint } from '../vision/print.js'
 import weights from '../vision/reader-model.json' with { type: 'json' }
@@ -20,7 +20,9 @@ export function readPhoto(frames, tell, given = null) {
 // How the rows are numbered on the board itself: from here on every hole goes by that name.
 // On a longer grid more numbers may come into view, so a second look can pay.
 export function numbered(found, frame) {
-  const model = decodeModel(digits), read = f => readPrint(model, frame, f.lens, f.boardId); let names = read(found), now = names ? asPrinted(found, names) : found; const fit = resized(now, frame, Boolean(names))
-  if (!names && fit !== now) { names = read(fit); now = names ? asPrinted(fit, names) : fit } else now = fit
-  return { found: now, named: Boolean(names) }
+  const model = decodeModel(digits), read = f => { const names = readPrint(model, frame, f.lens, f.boardId); return names && asPrinted(f, names, frame) }
+  const first = read(found), fit = resized(first || found, frame, Boolean(first)), right = first ? fit : fit !== found && read(fit), last = right || fit
+  // Two looks that begin at different rows agree after all when both find the same numbers at the same holes.
+  const sure = last.sure || Boolean(right && found.others?.some(o => { const other = read(o); return other && [first, right].some(r => r && alike(r, other, frame)) }))
+  return { found: { ...last, sure: sure && endsRight(last, frame) }, named: Boolean(right) }
 }

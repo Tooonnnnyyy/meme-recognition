@@ -18,9 +18,9 @@ function develop(picture, lens, boardId, [w, h]) {
   c.drawImage(picture, 0, 0, w, h); const image = c.getImageData(0, 0, w, h); image.data.set(filmOf(image.data, w, h, pitch * 0.3)); c.putImageData(image, 0, 0)
   for (let u = 0; u < lens.columns; u++) if (sees(lens, u, [w, h])) from.push(u)
   c.lineJoin = 'round'; c.beginPath()
-  for (const h of getBoard(boardId).holes) { const p = lens.place(h.id); if (!from.includes(Math.round(p[0]))) continue; trail(c, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => lens.at(p[0] + a * 0.2, p[1] + b * 0.2))); c.closePath() }
+  for (const h of getBoard(boardId).holes) { const p = lens.place(h.id); if (!from.includes(Math.round(p[0])) || !lens.there(h.id)) continue; trail(c, [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => lens.at(p[0] + a * 0.2, p[1] + b * 0.2))); c.closePath() }
   c.lineWidth = pitch * 0.028; c.strokeStyle = 'rgba(190,226,250,.3)'; c.stroke()
-  for (const id of clipsBetween(boardId, from[0] ?? 0, from.at(-1) ?? 0)) {
+  for (const id of clipsBetween(boardId, from[0] ?? 0, from.at(-1) ?? 0, lens.there)) {
     const m = metalOf(lens, boardId, id)
     c.beginPath(); trail(c, m.outline); c.closePath(); c.fillStyle = 'rgba(150,200,236,.15)'; c.fill(); c.lineWidth = pitch * 0.032; c.strokeStyle = 'rgba(186,224,250,.55)'; c.stroke()
     c.beginPath(); m.springs.forEach(s => trail(c, s)); c.lineWidth = pitch * 0.045; c.strokeStyle = 'rgba(206,234,252,.42)'; c.stroke()

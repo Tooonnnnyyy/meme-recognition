@@ -4,7 +4,9 @@ import { BOARDS } from '../src/breadboard/core/board.js'
 import { byHand, foundBy, renamed } from '../src/breadboard/photo/read.js'
 import { resized } from '../src/breadboard/photo/rows.js'
 import { spotOf } from '../src/breadboard/scene/layout.js'
-import { apply } from '../src/breadboard/vision/homography.js'
+import { apply, invert } from '../src/breadboard/vision/homography.js'
+import { spotsNear } from '../src/breadboard/vision/lattice.js'
+import { findRails } from '../src/breadboard/vision/rails.js'
 import { BoardTracker, holePlace, holeSpot } from '../src/breadboard/vision/tracker.js'
 import { drawBoard, view } from './helpers/draw-board.js'
 
@@ -34,9 +36,16 @@ test('a rail that is clipped on askew is followed to both of its ends', () => {
   for (const slant of [0.5, -0.5]) { onHoles({ pitch: 23, rails: { top: { near: 4.4, slant }, bottom: { near: 4.2 } } }); onHoles({ ...FULL, pitch: 18, rails: { bottom: { near: 3, slant } } }) }
 })
 
+test('pale holes that are missing among the dark spots: one row, or a whole rail', () => {
+  for (const [set, keep] of [[{ near: 3.9 }, d => d < 4.4], [{ near: 3.2 }, d => d > 3.7], [{ rails: { top: { near: 3.9 }, bottom: { near: 4.1, phase: 0.6 } } }, (d, v) => v < 0], [{}, () => false]]) {
+    const H = view({ pitch: 23 }), frame = drawBoard({ ...set, H }), { gray, points } = spotsNear(frame, 11), back = invert(H), left = points.filter(p => { const v = apply(back, p.x, p.y)[1], d = v < 0 ? -v : v - 11; return d < 2 || keep(d, v) }), rails = findRails({ gray, H, boardId: 'half', points: left }, 960, 540)
+    for (const side of ['top', 'bottom']) { const { near = 2.8, phase = 0.5 } = { ...set, ...set.rails?.[side] }, r = rails[side]; assert.ok(r && Math.abs(r.near - near) < 0.12 && Math.abs(r.phase - phase) < 0.12, `${keep} ${side}: ${JSON.stringify(r)}`) }
+  }
+})
+
 test('each of two printed lines is held against the other: black is minus as well, and the light may have a colour', () => {
-  const [red, blue, black, worn] = [[214, 44, 50], [40, 92, 205], [34, 34, 36], [205, 140, 132]]
-  for (const redOutside of [{ top: false, bottom: true }, { top: true, bottom: false }, { top: true, bottom: true }]) for (const draw of [{ lines: [red, blue] }, { lines: [red, black] }, { lines: [worn, black] }, { lines: [red, blue], light: [0.45, 0.6, 1] }, { lines: [red, black], light: [1, 0.75, 0.5] }]) {
+  const [red, blue, black, worn] = [[214, 44, 50], [40, 92, 205], [34, 34, 36], [205, 140, 132]], faded = [[238, 222, 212], [226, 228, 224]]
+  for (const redOutside of [{ top: false, bottom: true }, { top: true, bottom: false }, { top: true, bottom: true }]) for (const draw of [{ lines: [red, blue] }, { lines: [red, black] }, { lines: [worn, black] }, { lines: [red, blue], light: [0.45, 0.6, 1] }, { lines: [red, black], light: [1, 0.75, 0.5] }, { lines: faded }]) {
     const set = { redOutside, pitch: 23 }, H = view(set), seen = settle(drawBoard({ ...set, ...draw, H })), what = JSON.stringify({ redOutside, ...draw }), turned = Math.hypot(...holeSpot(seen, 'j1').map((x, k) => x - apply(H, 0, 0)[k])) > 30
     for (const side of ['top', 'bottom']) { const rail = seen.rails[turned ? { top: 'bottom', bottom: 'top' }[side] : side]; assert.equal(rail.plus, redOutside[side] ? 'far' : 'near', `${what} ${side}`); assert.equal(rail.sign, 'seen', `${what} ${side}`) }
   }

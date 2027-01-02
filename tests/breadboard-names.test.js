@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { printed, rowAt } from '../src/breadboard/photo/names.js'
+import { lettersOf, printed, rowAt } from '../src/breadboard/photo/names.js'
 
 const plain = { boardId: 'full', columns: 63 }
 // Numbers printed along the top edge only count for the whole board, two behind the real rows.
@@ -8,6 +8,10 @@ const lying = { ...plain, print: { by: -2, flipped: true, side: 'top' } }
 
 test('a hole is called what is printed beside it, a rail by its line', () => {
   assert.deepEqual(printed(plain, 'f27'), { row: 'f', number: 27 }); assert.deepEqual(printed(plain, 'B-12'), { rail: 'B-', place: null })
+})
+
+test('the line of a hole has one of two letters, whichever way they run', () => {
+  assert.deepEqual(['j30', 'a5', 'f15', 'd2'].map(lettersOf), [['a', 'j'], ['a', 'j'], ['e', 'f'], ['d', 'g']])
 })
 
 test('a rail whose lines could not be told apart goes by its place: nearer the rows or at the edge', () => {

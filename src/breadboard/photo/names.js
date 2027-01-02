@@ -16,6 +16,9 @@ export function printed({ boardId, print, seen }, id) {
   return { row: print?.flipped ? LETTERS[9 - LETTERS.indexOf(hole.row)] : hole.row, number: hole.column + (print?.by || 0) }
 }
 
+// The two letters that the line of a hole can have on the board, whichever way they run.
+export const lettersOf = id => [id[0], LETTERS[9 - LETTERS.indexOf(id[0])]].sort()
+
 // Where a number is printed on one side, counted from 0, or null when it is not there.
 export function rowAt({ columns, print }, side, number) {
   const u = number - 1 - (print?.by || 0); return u >= 0 && u < columns && (!print?.side || print.side === side) ? u : null

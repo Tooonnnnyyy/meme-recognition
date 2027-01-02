@@ -10,8 +10,8 @@ const WAVE = 900, SHOWN = 5.4                          // ms; holes across the m
 
 // The holes that share one piece of metal with this one.
 export const stripOf = (boardId, hole) => { const board = getBoard(boardId), net = clipOf(board, hole); return board.holes.filter(h => h.net === net).map(h => h.id) }
-// The holes that lie on the photo, of a board that may reach beyond it.
-export const holesOn = ({ lens, boardId }, [w, h]) => getBoard(boardId).holes.map(x => x.id).filter(id => { const [x, y] = lens.hole(id); return x >= 0 && y >= 0 && x <= w && y <= h })
+// The holes that the photo shows, of a board that may reach beyond it.
+export const holesOn = ({ lens, boardId }, [w, h]) => getBoard(boardId).holes.map(x => x.id).filter(lens.there).filter(id => { const [x, y] = lens.hole(id); return x >= 0 && y >= 0 && x <= w && y <= h })
 // Its outline as the two ends of a thick line; a rail is drawn hole by hole instead.
 const endsOf = holes => [holes[0], holes.at(-1)]
 
@@ -70,7 +70,7 @@ export class Layer {
 
   ripple(now, at, size) {
     const { ctx: c, found: { lens, boardId } } = this, t = (now - this.wave) / WAVE, { columns } = kindOf(boardId)
-    for (const h of getBoard(boardId).holes) { const s = t * 1.25 - (lens.place(h.id)[0] / columns) * 0.75, a = Math.max(0, Math.min(1, s * 5)) * Math.max(0, Math.min(1, (1.5 - t) * 2.2)); if (a <= 0) continue; const p = at(h.id); c.globalAlpha = a * 0.9; c.fillStyle = AMBER; c.beginPath(); c.arc(p.x, p.y, size(h.id) * (0.16 + 0.16 * Math.max(0, 1 - Math.abs(s - 0.15) * 4)), 0, 7); c.fill() }
+    for (const h of getBoard(boardId).holes) { if (!lens.there(h.id)) continue; const s = t * 1.25 - (lens.place(h.id)[0] / columns) * 0.75, a = Math.max(0, Math.min(1, s * 5)) * Math.max(0, Math.min(1, (1.5 - t) * 2.2)); if (a <= 0) continue; const p = at(h.id); c.globalAlpha = a * 0.9; c.fillStyle = AMBER; c.beginPath(); c.arc(p.x, p.y, size(h.id) * (0.16 + 0.16 * Math.max(0, 1 - Math.abs(s - 0.15) * 4)), 0, 7); c.fill() }
     c.globalAlpha = 1
   }
 

@@ -49,6 +49,11 @@ test('only holes that lie on the photo get a dot', () => {
   const ids = holesOn({ lens, boardId: 'half' }, [600, 700]); assert.ok(ids.includes('a1') && ids.includes('j17')); assert.ok(!ids.includes('a18') && !ids.includes('j30')); assert.equal(holesOn({ lens, boardId: 'half' }, [1200, 700]).length, 400)
 })
 
+test('a rail that the photo does not show gets no dots', () => {
+  const rail = score => ({ near: 2.8, phase: 0.5, gap: 1, jump: 0, slant: 0, stretch: 0, plus: 'near', sign: 'guessed', score }), rails = { top: rail(0), bottom: rail(0.9) }
+  const ids = holesOn({ lens: makeLens({ H: [30, 0, 100, 0, 30, 170, 0, 0, 1], columns: 30, boardId: 'half', rails, width: 1200, height: 700 }), boardId: 'half' }, [1200, 700]); assert.equal(ids.length, 350); assert.ok(ids.includes('B+3') && !ids.includes('T+3') && !ids.includes('T-3'))
+})
+
 // Chrome sometimes drops a clearing that nothing is drawn after: the old rings then stay on the
 // answer. So a layer without anything to show is not shown.
 test('a layer with nothing to show is hidden, whatever the browser left on it', () => {

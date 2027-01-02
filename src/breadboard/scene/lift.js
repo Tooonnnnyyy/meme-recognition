@@ -2,9 +2,10 @@
 // the plastic is glass. It begins where the phone was, so that it grows out of the photo.
 import * as THREE from 'three'
 import { makeBoard } from './board.js'
-import { framed, gathered, onLevel, photoCamera, sideCamera } from './camera.js'
+import { framed, gathered, photoCamera, sideCamera } from './camera.js'
 import { eyeOf, pieceOf } from './eye.js'
 import { BOARD_HEIGHT } from './layout.js'
+import { hang } from './lead.js'
 import { makeLead } from './parts.js'
 import { makeSkin } from './skin.js'
 import { Stage, ease } from './stage.js'
@@ -12,18 +13,19 @@ import { LAST_V } from '../core/board.js'
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = 1.7, DOWN = 0.95, PLUG = 0.6          // seconds
 const between = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
-const HIGH = 4, OUT = 15, HOP = 4.5  // holes: how high a wire runs over the board, how much of it is shown, from where a part comes down
+const HIGH = 4, HOP = 4.5           // holes: how high a wire runs over the board, from where a part comes down
 
 export class Lifted extends Stage {
   // picture: the photo under X-ray, or the piece of it that `crop` says. called: what a hole is
   // called on it. wayOf(part, from, to): where a part runs in the photo, or null.
-  constructor(canvas, { found, picture, called, ...rest }) {
-    super(canvas, rest); const { seen: { H, rails, width, height, crop }, boardId, columns } = found
-    Object.assign(this, { found, H, columns, size: [width, height], crop, P: pieceOf(eyeOf(H, columns, width, height), crop), boardId, rails, wayOf: () => null, tints: {}, loose: {}, leads: {}, spots: [] })
+  // rails: as seen in the photo, or known to be there because a leg is in one.
+  constructor(canvas, { found, picture, called, rails = found.seen.rails, ...rest }) {
+    super(canvas, rest); const { seen: { H, width, height, crop }, boardId, columns } = found
+    Object.assign(this, { found, H, columns, size: [width, height], crop, P: pieceOf(eyeOf(H, columns, width, height), crop), boardId, rails, wayOf: () => null, tints: {}, head: null, loose: {}, leads: {}, veils: {}, spots: [] })
     this.mat.removeFromParent(); this.renderer.shadowMap.enabled = false; this.bead = 0.5; this.glare = 0.1; this.setXray(true, true)
     this.board = makeBoard({ boardId, rails, glass: true, called }); this.desk.add(this.board.group); this.board.sweep(1)
     const { half, back, front } = this.board.size, box = new THREE.Box3(V(-half, -BOARD_HEIGHT, back), V(half, 0, front)), { position } = this.phone({ scale: 1, x: 0, y: 0 }, this.size)
-    this.skin = makeSkin(picture, this.P, position, box); this.scene.add(this.skin.table, this.skin.board); this.stand(0)
+    this.around = { phone: position, box, pitch: found.lens.pitch(...found.lens.place('e5')) }; this.skin = makeSkin(picture, this.P, position, box); this.scene.add(this.skin.table, this.skin.board); this.stand(0)
   }
 
   // Nothing here can be moved by hand, only turned. Whoever has not done that yet sees all of it
@@ -40,17 +42,14 @@ export class Lifted extends Stage {
   make(part) {
     const tint = this.tints[part.id], far = part.ends.findIndex(e => e?.startsWith('pin:')); if (far < 0) return super.make(tint ? { ...part, tint } : part)
     const hole = part.ends[1 - far], at = this.spot(hole); if (!at) return null
-    const line = this.wayOf(part, hole, part.ends[far]), points = line ? this.along(line, at) : this.arc(at); this.loose[part.ends[far]] = points.at(-1); this.leads[part.ends[far]] = points
+    const line = this.wayOf(part, hole, part.ends[far]), way = line && hang(this.P, line, at, this.around), points = way?.points.length > 3 ? way.points : this.arc(at); this.loose[part.ends[far]] = points.at(-1); this.leads[part.ends[far]] = points
+    // Where it hangs in the air its picture must not lie on the table as well.
+    this.veils[part.id] = way?.edge > 0 ? [line.slice(way.edge, way.landed + 1), this.around.pitch * 0.75, true] : null
     return makeLead(points, tint || '#5b6670', far === 1)
   }
-  along(line, at) {
-    const pitch = this.found.lens.pitch(...this.found.lens.place('e5')), points = [at]; let s = 0
-    for (let k = 1; k < line.length && s < OUT; k++) { s += Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]) / pitch; if (s > 1) points.push(onLevel(this.P, line[k], HIGH * Math.sin(Math.min(1, s / 7) * Math.PI / 2))) }
-    return points.length > 3 ? points : this.arc(at)
-  }
-  // The last place of such a wire that lies well inside the window, for its name.
-  endInView(pin, [side, top]) {
-    for (const p of [...(this.leads[pin] || [])].slice(3).reverse()) { const q = p.clone().project(this.camera), x = (q.x + 1) / 2 * this.width, y = (1 - q.y) / 2 * this.height; if (q.z < 1 && x > side && x < this.width - side && y > top && y < this.height - 20) return { x, y } }
+  // The last place of such a wire that lies well inside the window and is free, for its name.
+  endInView(pin, [side, top], free = () => true) {
+    for (const p of [...(this.leads[pin] || [])].slice(3).reverse()) { const q = p.clone().project(this.camera), x = (q.x + 1) / 2 * this.width, y = (1 - q.y) / 2 * this.height; if (q.z < 1 && x > side && x < this.width - side && y > top && y < this.height - 20 && free(x, y)) return { x, y } }
     return null
   }
   arc(at) { const way = at.z > 0 ? 1 : -1; return Array.from({ length: 13 }, (_, k) => { const t = k / 12; return V(at.x + way * 0.6 * t * t, HIGH * Math.sin(Math.min(1, t * 1.6) * Math.PI / 2), at.z + way * 7.5 * t) }) }
@@ -59,12 +58,12 @@ export class Lifted extends Stage {
   // where they run in the photo; of everything else it is only known where it goes in, so that
   // grows out of its holes while its picture fades.
   stand(k) {
-    this.skin.board.show(1 - between(0.06, 0.6, k)); this.skin.table.show(1, 0.004 + 0.2 * k); const s = Math.max(0.001, between(0.08, 0.7, k))
+    this.skin.board.show(1 - between(0.06, 0.6, k)); this.skin.table.show(1, 0.004 + 0.2 * k, k); const s = Math.max(0.001, between(0.08, 0.7, k))
     for (const p of this.parts) { const m = this.models.get(p.id); if (!m || p.ends.some(e => e.startsWith('pin:'))) continue; const [a, b] = p.ends.map(e => this.spot(e)), at = a.add(b).multiplyScalar(0.5); m.group.scale.setScalar(s); m.group.position.copy(at).multiplyScalar(1 - s) }
   }
   setParts(parts) {
     const was = new Map(this.parts.map(p => [p.id, p.ends.join()])), moved = this.up && !this.flight && !this.calm ? parts.filter(p => was.has(p.id) && was.get(p.id) !== p.ends.join()).map(p => p.id) : []
-    super.setParts(parts); this.plug = null; for (const m of this.models.values()) m.group.position.y = 0
+    super.setParts(parts); this.plug = null; this.skin?.veil([...Object.values(this.veils).filter(Boolean), ...(this.head ? [[[this.head.at], this.head.size * 1.7, false]] : [])]); for (const m of this.models.values()) m.group.position.y = 0
     if (this.skin) this.stand(this.flight ? this.flight.k : this.up ? 1 : 0); if (moved.length) { this.plug = { ids: moved, at: 0 }; for (const id of moved) if (this.models.has(id)) this.models.get(id).group.position.y = HOP }
   }
   // A part that was moved comes down into its new holes, and only then the current flows.

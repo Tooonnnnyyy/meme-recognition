@@ -13,10 +13,12 @@ export const together = (t, ...said) => said.filter(Boolean).join(t.lang === 'zh
 // A space belongs between Chinese and "c14", not between two Chinese words.
 const tidy = text => text.replace(/([\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '$1')
 
-// A hole as it is printed on the board in the photo. Nothing is printed on rails but lines, and some have none.
-export function holeName(t, found, id) { const p = printed(found || { boardId: 'full', columns: 63 }, id); return p.rail ? t(`breadboard.rail.${p.place ? `${p.place}.${p.rail[0]}` : p.rail}`) : `${p.row}${p.number}` }
+// A hole as it is printed on the board in the photo. Nothing is printed on rails but lines, and some have none;
+// boards that begin with a 0 have one more row before it.
+const inRow = (t, { row, number }, key) => (number < 0 ? t(`breadboard.${key}`, { hole: `${row}0` }) : `${row}${number}`)
+export function holeName(t, found, id) { const p = printed(found || { boardId: 'full', columns: 63 }, id); return p.rail ? t(`breadboard.rail.${p.place ? `${p.place}.${p.rail[0]}` : p.rail}`) : inRow(t, p, 'hole.before') }
 // The same, short, for a place beside it.
-export function holeTag(t, found, id) { const p = printed(found || { boardId: 'full', columns: 63 }, id); return p.rail ? t(`breadboard.rail.short.${p.place || p.rail[1]}`) : `${p.row}${p.number}` }
+export function holeTag(t, found, id) { const p = printed(found || { boardId: 'full', columns: 63 }, id); return p.rail ? t(`breadboard.rail.short.${p.place || p.rail[1]}`) : inRow(t, p, 'hole.short') }
 
 // Short, as printed beside a hole: "a12", "13", "GND".
 export const placeTag = (t, id) => (id?.startsWith('pin:') ? id.slice(4) : id && holeTag(t, null, id))

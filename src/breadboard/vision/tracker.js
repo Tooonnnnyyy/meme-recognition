@@ -2,7 +2,7 @@
 // column 1 on the left, row j on top, as printed.
 import { BOARDS, LAST_V, getBoard, kindOf } from '../core/board.js'
 import { fitHomography, apply } from './homography.js'
-import { census, findBoard, gridSlip, matchSpots, shiftGrid, slideColumns, spotsNear, turnAround } from './lattice.js'
+import { boardSteps, census, findBoard, gridSlip, matchSpots, shiftGrid, slideColumns, spotFinder, turnAround } from './lattice.js'
 import { columnSlip, findRails, railAlong, railColours, railSpot, turnRail } from './rails.js'
 import { fitWarp } from './warp.js'
 
@@ -11,7 +11,7 @@ const PLUS_BY_DEFAULT = { top: 'near', bottom: 'far' }, OTHER = { top: 'bottom',
 
 // Which row is plus, by the printed lines. On all boards looked at the lines of both rails come in the same order from
 // one edge to the other, so a faint pair goes by the clearer one.
-const CLEAR = 0.2
+const CLEAR = 0.06
 const plusOf = (lean, side) => { const own = lean[side], both = own - lean[OTHER[side]], way = Math.abs(own) > CLEAR ? own : Math.abs(both) > CLEAR ? both : 0; return way ? (way > 0 ? 'near' : 'far') : null }
 
 // The rails as the page gets them. Both of a board are alike, so one that cannot be seen is taken to lie like the other.
@@ -45,10 +45,11 @@ const cornersOf = (H, columns) => [[0, 0], [columns - 1, 0], [columns - 1, LAST_
 const offBy = (H, spots) => spots.reduce((s, [u, v, x, y]) => { const [a, b] = apply(H, u, v); return s + Math.hypot(a - x, b - y) }, 0) / spots.length
 
 // The board a moment later. Null when in doubt: then the whole picture is searched.
-function follow(frame, last) {
-  const { width, height } = frame, { columns, boardId } = last, { gray, points } = spotsNear(frame, last.radius)
+function follow(frame, last, finder) {
+  const { width, height } = frame, { columns, boardId } = last, { gray } = finder, ends = boardSteps(last.H, columns, width, height); if (!ends) return null
+  const points = finder.fitting(last.H, ...ends)
   let H = last.H, spots = null
-  const refit = reach => { spots = matchSpots(H, columns, points, reach); return spots.length >= 50 && (H = fitHomography(spots.map(s => [s[0], s[1]]), spots.map(s => [s[2], s[3]]))) }
+  const refit = reach => { spots = matchSpots(H, columns, points, reach, last.place); return spots.length >= 50 && (H = fitHomography(spots.map(s => [s[0], s[1]]), spots.map(s => [s[2], s[3]]))) }
   for (const reach of [0.45, 0.34, 0.25]) if (!refit(reach)) return null
   const old = cornersOf(last.H, columns), jump = cornersOf(H, columns).reduce((s, [x, y], k) => Math.max(s, Math.hypot(x - old[k][0], y - old[k][1])), 0) / pitchOf(H, columns)
   if (jump > 3) return null
@@ -61,7 +62,7 @@ function follow(frame, last) {
     if (Math.abs(du) > 2) return null
     if (du || dv) { H = shiftGrid(H, du, dv); if (!refit(0.34)) return null; count = census(H, columns, points, width, height) }
   }
-  spots = matchSpots(H, columns, points, 0.34)
+  spots = matchSpots(H, columns, points, 0.34, fitWarp(H, columns, spots, 0.9))
   const error = offBy(H, spots) / pitchOf(H, columns)
   if (error > Math.max(0.075, last.error * 1.6) || count.filled < last.count.filled * 0.82) return null
   return { ...last, H, spots, gray, points, count, error, fresh: false }
@@ -75,20 +76,21 @@ export class BoardTracker {
   // null when no board is visible. `generation` changes when everything learnt about
   // single holes must be forgotten, because the frame of reference changed.
   update(frame) {
-    const now = (this.last && follow(frame, this.last)) || this.search(frame)
+    if (this.frame !== frame) { this.frame = frame; this.finder = spotFinder(frame) }          // a photo is looked at several times
+    const now = (this.last && follow(frame, this.last, this.finder)) || this.search(frame)
     if (!now) { if (++this.lost > 12) this.last = null; return null }
     this.lost = 0
     now.width = frame.width; now.height = frame.height
-    now.place = fitWarp(now.H, now.columns, now.spots) || same
+    now.place = fitWarp(now.H, now.columns, now.spots, 0.9) || same
     // Rails and colours are checked often at first, then only now and then.
     if (now.fresh || this.age < 6 || this.age % 12 === 0) this.look(frame, now)
     this.age++
     this.last = now
-    return { H: now.H, place: now.place, columns: now.columns, boardId: now.boardId, rails: signed(this.rails, this.plus, now.boardId), generation: this.generation, spots: now.spots.length, hidden: now.hidden, pitch: pitchOf(now.H, now.columns), sure: Math.abs(this.turn) > 0.5 }
+    return { H: now.H, place: now.place, columns: now.columns, boardId: now.boardId, rails: signed(this.rails, this.plus, now.boardId), generation: this.generation, spots: now.spots.length, hidden: now.hidden, lead: now.lead, pitch: pitchOf(now.H, now.columns), sure: Math.abs(this.turn) > 0.5 }
   }
 
   search(frame) {
-    const found = findBoard(frame); if (!found) return null
+    const found = findBoard(frame, this.finder); if (!found) return null
     const before = this.last
     if (before && before.boardId === found.boardId) {
       // Same board again: choose the reading that continues the old one.

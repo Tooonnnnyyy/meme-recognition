@@ -15,7 +15,8 @@ function inked(text, a, b) {
 
 // H maps board (u, v) to pixels. Column 1 is at u = 0, row j at v = 0. rails: what a side has of its
 // own, { near, phase, slant, jump }, or null where the rail is snapped off; lines: the two printed
-// colours, null for one that is not printed; light: what falls on everything.
+// colours, null for one that is not printed; light: what falls on everything; covered: is a part over
+// the place, or which colour it has there.
 export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near = 2.8, phase, rails = {}, redOutside = { top: false, bottom: true }, lines: [red, blue] = [[214, 44, 50], [40, 92, 205]], light = null, covered = () => false, print = 0, printed = [-1, 6], numbers = null, grain = 0, bend = 0 }) {
   const { columns, railGroups, railStart } = BOARDS[boardId], back = invert(H), sides = {}
   for (const side of ['top', 'bottom']) { const bare = !railGroups || rails[side] === null, own = { near, phase: phase ?? railStart, slant: 0, jump: 0, ...rails[side] }; sides[side] = { ...own, bare, edge: bare ? 1.4 : own.near + 2 + Math.abs(own.slant) / 2 } }
@@ -49,7 +50,7 @@ export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near
         const said = i >= 0 && i < columns && numbers({ row: i + 1, side }); if (!said) continue
         const a = (u - i) * said.read[0] + (v - edge) * said.read[1], b = (u - i) * said.down[0] + (v - edge) * said.down[1]; if (inked(said.text, a, b)) c = [60, 60, 64]
       }
-      if (covered(u, v)) c = [30, 110, 70]
+      const part = covered(u, v); if (part) c = part === true ? [30, 110, 70] : part
     }
     data.set(light ? c.map((x, k) => x * light[k]) : c, (y * width + x) * 4)
   }
@@ -66,4 +67,12 @@ export function view({ boardId = 'half', pitch = 24, width = 960, height = 540, 
   // Turn about the middle of the board, then let one end sink away from the camera.
   const H = [c + x * g, -s, x - c * cu + s * 5.5 - x * g * cu, s + y * g, c, y - s * cu - c * 5.5 - y * g * cu, g, 0, 1 - g * cu]
   return H.map(v => v / H[8])
+}
+
+// A camera over the board, in degrees: slant 0 looks straight down, side says what comes near (0: row a, 90: the end
+// with row 1), turn rolls the picture. away: how many holes the camera is from the middle of the board.
+export function lookAt({ boardId = 'half', slant = 0, side = 0, turn = 0, away = 45, pitch = 24, width = 960, height = 540 }) {
+  const [s, b, r] = [slant, side, turn].map(d => d * Math.PI / 180), { cos, sin } = Math, x = [cos(b), sin(b)], y = [-sin(b) * cos(s), cos(b) * cos(s)], z = [sin(b) * sin(s) / away, -cos(b) * sin(s) / away]
+  const to = k => [pitch * (cos(r) * x[k] - sin(r) * y[k]) + width / 2 * z[k], pitch * (sin(r) * x[k] + cos(r) * y[k]) + height / 2 * z[k], z[k]], [a, c] = [to(0), to(1)], mid = [width / 2, height / 2, 1], cu = (BOARDS[boardId].columns - 1) / 2
+  return [0, 1, 2].flatMap(k => [a[k], c[k], mid[k] - a[k] * cu - c[k] * 5.5]).map((h, _, H) => h / H[8])
 }
