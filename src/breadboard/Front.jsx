@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { FRONT, frontStory } from './photo/front.js'
+import { FRONT, frontAnswer, frontStory, frontWays, rowOnly } from './photo/front.js'
 import { makeLens } from './photo/lens.js'
+import { solidOf } from './photo/solid.js'
 import { PhotoView } from './photo/view.js'
 import data from './photo/front/front.json'
 import photoUrl from './photo/front/photo.webp'
@@ -8,10 +9,12 @@ import photoMovedUrl from './photo/front/photo-moved.webp'
 import partsUrl from './photo/front/parts.webp'
 import partsMovedUrl from './photo/front/parts-moved.webp'
 import { Credit } from './Credit.jsx'
+import { Turnable } from './Turnable.jsx'
 import { imageFrom } from './photo/image.js'
 import { useT } from '../i18n/react.jsx'
 
 const lens = makeLens(data), stories = { good: frontStory(lens, data, false), bad: frontStory(lens, data, true) }
+const found = { seen: data, lens, boardId: data.boardId, columns: data.columns }, both = make => ({ good: make(false), bad: make(true) }), solids = both(moved => solidOf({ d: frontAnswer(data, moved) }, data.boardId)), ways = both(moved => frontWays(data, moved))
 const FLAT = 200                     // pixels
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -22,7 +25,7 @@ async function pictures() {
   return { good: { picture: sheet(photo), cut: sheet(parts) }, bad: { picture: sheet(photo, moved), cut: sheet(parts, partsMoved) } }
 }
 
-function Print({ letter, side, kind, images, started, chosen, onChoose, onSettled }) {
+function Print({ letter, side, kind, images, started, told, chosen, frameOf, onChoose, onSettled }) {
   const t = useT(), canvas = useRef(null), view = useRef(null), call = useRef(null), [, setSize] = useState(0), was = useRef(kind)
   call.current = onSettled
   useEffect(() => {
@@ -49,12 +52,14 @@ function Print({ letter, side, kind, images, started, chosen, onChoose, onSettle
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`; el.style.visibility = x > 0 && x < v.css[0] ? '' : 'hidden'
   }
   const { lines } = data
-  return <button type="button" className={`print ${side} ${chosen ? 'chosen' : ''}`} disabled={!images || Boolean(started)} onClick={onChoose} aria-label={t('breadboard.front.pick', { letter })}>
+  return <div className={`print ${side} ${chosen ? 'chosen' : ''}`}>
     <canvas ref={canvas} aria-hidden="true" />
+    <button type="button" className="pick" disabled={!images || Boolean(started)} onClick={onChoose} aria-label={t('breadboard.front.pick', { letter })} />
     <b className="letter">{letter}</b>
     <span className="wire-end in" ref={el => pin(el, lines.in, 0.22)}><i>{t('breadboard.front.from')}</i></span>
     <span className="wire-end out" ref={el => pin(el, lines.out, 0.09)}><i>{t('breadboard.front.back')}</i></span>
-  </button>
+    <Turnable t={t} photo={view} frameOf={frameOf} found={found} solid={told ? solids[kind] : null} ways={ways[kind]} nameOf={rowOnly} ready={told} onTold={onSettled} />
+  </div>
 }
 
 export function Front({ head, onOwn, onMore }) {
@@ -62,10 +67,12 @@ export function Front({ head, onOwn, onMore }) {
   const order = useMemo(() => (Math.random() < 0.5 ? ['good', 'bad'] : ['bad', 'good']), []), letters = ['A', 'B'], good = letters[order.indexOf('good')], bad = letters[order.indexOf('bad')]
   const [pick, setPick] = useState(null), [started, setStarted] = useState(0), [settled, setSettled] = useState(0), [moved, setMoved] = useState(false), told = settled >= 2, done = moved && settled >= 3
   useEffect(() => { let gone = false; pictures().then(p => { if (!gone) setImages(p) }, () => setFailed(true)); return () => { gone = true } }, [])
+  // Only for the colours of the parts in 3D, so it is read when somebody asks for that.
+  const pixels = useRef(null), frameOf = () => { const p = images.good.picture; return (pixels.current ||= p.getContext('2d').getImageData(0, 0, p.width, p.height)) }
   const choose = letter => { setPick(letter); setStarted(performance.now()) }
   const title = done ? t('breadboard.front.fixed', { letter: bad }) : !told ? t('breadboard.front.question') : pick === good ? t('breadboard.front.right', { letter: good }) : t('breadboard.front.wrong', { letter: good })
   return <div className="front">
-    <div className="pair">{order.map((kind, k) => <Print key={k} side={k ? 'second' : 'first'} letter={letters[k]} kind={moved ? 'good' : kind} images={images} started={started} chosen={pick === letters[k]} onChoose={() => choose(letters[k])} onSettled={() => setSettled(n => n + 1)} />)}</div>
+    <div className="pair">{order.map((kind, k) => <Print key={k} side={k ? 'second' : 'first'} letter={letters[k]} kind={moved ? 'good' : kind} images={images} started={started} told={told} frameOf={frameOf} chosen={pick === letters[k]} onChoose={() => choose(letters[k])} onSettled={() => setSettled(n => n + 1)} />)}</div>
     <section className="note">
       <div className="say" aria-live="polite">
         <h1>{title}</h1>

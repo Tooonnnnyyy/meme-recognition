@@ -53,13 +53,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* First screen: two photos edge to edge, and a strip of paper below them. */
 .front { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--paper); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; min-height: 0; }
-.print { position: relative; display: block; border: 0; padding: 0; min-width: 0; min-height: 0; overflow: hidden; background: #18251f; }
+.print { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #18251f; }
 .print canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.print:disabled { cursor: default; color: inherit; }
-.print:not(:disabled)::after { content: ""; position: absolute; inset: 0; border: 8px solid transparent; }
-.print:focus-visible::after { border-color: var(--amber); } @media (hover: hover) { .print:not(:disabled):hover::after { border-color: var(--amber); } }
-.print:focus-visible { outline: 0; }
-.letter { position: absolute; left: 0; bottom: 0; width: 58px; height: 58px; display: grid; place-items: center; background: var(--paper); font-size: 34px; line-height: 1; font-weight: 760; }
+.pick { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; padding: 0; border: 8px solid transparent; background: none; } .pick:disabled { cursor: default; z-index: 0; }
+.pick:focus-visible { border-color: var(--amber); outline: 0; } @media (hover: hover) { .pick:not(:disabled):hover { border-color: var(--amber); } }
+.letter { position: absolute; left: 0; bottom: 0; z-index: 2; width: 58px; height: 58px; display: grid; place-items: center; background: var(--paper); font-size: 34px; line-height: 1; font-weight: 760; }
 .print.chosen .letter { background: var(--amber); }
 .wire-end { position: absolute; left: 0; top: 0; }
 .wire-end i { position: absolute; top: -14px; font-style: normal; font-size: 15px; line-height: 1; font-weight: 640; white-space: nowrap; color: #fff; background: rgba(9, 24, 40, .82); padding: 6px 9px; border-radius: 3px; }
@@ -85,6 +83,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .photo.aim { cursor: crosshair; }
 .photo:focus-visible { outline: 0; } .photo:focus-visible::after { content: ""; position: absolute; inset: 0; border: 4px solid var(--amber); pointer-events: none; }
 .photo > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.lifted { position: absolute; inset: 0; background: var(--night); opacity: 0; transition: opacity .2s; cursor: grab; } .lifted.on { opacity: 1; } .lifted:active { cursor: grabbing; }
+.lifted canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.tag.end { background: rgba(9, 24, 40, .84); color: #ffdf95; font-size: 15px; }
+.turn { position: absolute; right: 0; bottom: 0; z-index: 2; min-width: 74px; height: 58px; padding: 0 16px; border: 0; background: var(--paper); font-size: 20px; line-height: 1; font-weight: 760; } .turn:focus-visible { outline: 4px solid var(--amber); outline-offset: -4px; } @media (hover: hover) { .turn:hover { background: var(--amber); } }
 .glass { position: absolute; left: 0; top: 0; width: 200px; height: 200px; border-radius: 50%; overflow: hidden; pointer-events: none; visibility: hidden; box-shadow: 0 0 0 4px #fff, 0 10px 30px rgba(4, 14, 24, .55); }
 .glass.on { visibility: visible; }
 .glass canvas { width: 100%; height: 100%; display: block; }
@@ -92,7 +94,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .glass b:empty { display: none; }
 .sample { position: relative; min-height: 0; overflow: hidden; background: #18251f; }
 .sample img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
-.sample .credit, .photo .credit { position: absolute; left: 0; bottom: 0; padding: 5px 10px; font-size: 12px; line-height: 1.4; text-align: left; color: #fff; background: rgba(9, 24, 40, .66); cursor: auto; }
+.sample .credit, .photo .credit { position: absolute; left: 0; bottom: 0; z-index: 2; padding: 5px 10px; font-size: 12px; line-height: 1.4; text-align: left; color: #fff; background: rgba(9, 24, 40, .66); cursor: auto; }
 .dropping .front { outline: 10px solid var(--amber); outline-offset: -10px; }
 
 .check .note { grid-template-columns: minmax(0, 1fr) auto auto; }
@@ -124,6 +126,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (max-width: 860px) {
   .pair { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 4px; }
   .letter { width: 44px; height: 44px; font-size: 26px; }
+  .turn { min-width: 62px; height: 44px; padding: 0 10px; font-size: 17px; }
   .wire-end i { font-size: 13px; padding: 5px 7px; top: -12px; left: 14px; } .wire-end.in i { left: 0; transform: translateX(-50%); }
   .note { grid-template-columns: 1fr; min-height: 306px; padding: 16px 18px 10px; row-gap: 12px; }
   .note h1 { font-size: 29px; } .note .say p { font-size: 16px; margin-top: 6px; } .note .say small { display: block; font-size: 14px; }

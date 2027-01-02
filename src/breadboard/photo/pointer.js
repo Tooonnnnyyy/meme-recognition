@@ -50,13 +50,15 @@ export class Layer {
 
   draw(now = performance.now()) {
     const { ctx: c, view, found } = this; if (!view.css || this.gone) return
+    // Chrome now and then leaves old rings on a layer that is cleared and then stays empty.
+    const waves = now - this.wave < WAVE + 500; this.canvas.style.visibility = this.dots.length || this.notes.length || (found && (this.every || this.ruler || this.hover || this.marks.length || waves)) ? 'visible' : 'hidden'
     c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); c.clearRect(0, 0, ...view.css); c.lineCap = c.lineJoin = 'round'
     for (const p of this.dots) this.ring(view.spot(p), 11, AMBER)
     this.taken = []; for (const n of this.notes) this.note(n)
     if (!found) return
     const { lens, boardId } = found, at = id => view.spot(lens.hole(id)), size = id => lens.pitch(...lens.place(id)) * view.fit.scale
     if (this.every) for (const [color, more] of [['rgba(6,16,28,.75)', 1.4], [AMBER, 0]]) { c.fillStyle = color; for (const id of holesOn(found, view.size)) { const p = at(id); c.beginPath(); c.arc(p.x, p.y, Math.max(1.6, size(id) * 0.15) + more, 0, 7); c.fill() } }
-    if (now - this.wave < WAVE + 500) { this.ripple(now, at, size); cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(t => this.draw(t)) }
+    if (waves) { this.ripple(now, at, size); cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(t => this.draw(t)) }
     if (this.ruler && kindOf(boardId).railGroups) this.numbers(lens)
     if (this.hover) this.strip(stripOf(boardId, this.hover), at, size(this.hover))
     const rings = this.marks.map(({ hole, text, tight }) => ({ hole, text, ...at(hole), r: Math.max(7, size(hole) * (tight ? 0.36 : 0.5)) }))

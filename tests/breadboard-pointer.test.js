@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { glassHoles, holesOn, rulerSpots, stepFrom } from '../src/breadboard/photo/pointer.js'
+import { Layer, glassHoles, holesOn, rulerSpots, stepFrom } from '../src/breadboard/photo/pointer.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
 
 // A board seen from straight above, 30 pixels from hole to hole, with a1 at (100, 500).
@@ -47,4 +47,17 @@ test('rows that lie outside the photo get no number, even when there is room in 
 
 test('only holes that lie on the photo get a dot', () => {
   const ids = holesOn({ lens, boardId: 'half' }, [600, 700]); assert.ok(ids.includes('a1') && ids.includes('j17')); assert.ok(!ids.includes('a18') && !ids.includes('j30')); assert.equal(holesOn({ lens, boardId: 'half' }, [1200, 700]).length, 400)
+})
+
+// Chrome sometimes drops a clearing that nothing is drawn after: the old rings then stay on the
+// answer. So a layer without anything to show is not shown.
+test('a layer with nothing to show is hidden, whatever the browser left on it', () => {
+  const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : k === 'measureText' ? () => ({ width: 30 }) : () => {}), set: (o, k, v) => { o[k] = v; return true } }), canvas = { style: {}, getContext: () => ctx }
+  const view = { css: [400, 300], dpr: 1, size: [400, 300], fit: { scale: 1, x: 0, y: 0 }, spot: ([x, y]) => ({ x, y }) }, layer = new Layer(canvas, view), shown = () => canvas.style.visibility !== 'hidden'
+  const lens = { hole: () => [50, 50], place: () => [3, 4], pitch: () => 20, at: (u, v) => [u * 20, v * 20] }
+  layer.draw(); assert.equal(shown(), false)
+  layer.set({ found: { lens, boardId: 'half', seen: {}, columns: 30 }, wave: -1e9 }); assert.equal(shown(), false)
+  layer.set({ marks: [{ hole: 'a3', text: 'pin' }] }); assert.equal(shown(), true); layer.set({ marks: [] }); assert.equal(shown(), false)
+  layer.set({ hover: 'a3' }); assert.equal(shown(), true); layer.set({ hover: null }); assert.equal(shown(), false)
+  layer.set({ dots: [[5, 5]] }); assert.equal(shown(), true); layer.set({ dots: [], notes: [{ spots: [[90, 90]], text: 'in' }] }); assert.equal(shown(), true); layer.set({ notes: [] }); assert.equal(shown(), false)
 })

@@ -5,7 +5,7 @@ import { placeTag } from './words.js'
 import { useT } from '../i18n/react.jsx'
 
 // The canvas prints hole names and pin numbers, so its typeface has to be there first.
-const fontReady = () => Promise.race([document.fonts?.load('600 24px "Atkinson Hyperlegible Next Variable"') ?? Promise.resolve(), new Promise(done => setTimeout(done, 1500))]).catch(() => {})
+export const fontReady = () => Promise.race([document.fonts?.load('600 24px "Atkinson Hyperlegible Next Variable"') ?? Promise.resolve(), new Promise(done => setTimeout(done, 1500))]).catch(() => {})
 
 export function StageView({ boardId = 'half', rails = null, parts, view, fix, xray, focus = null, sheet, onMove, onPick, onReady }) {
   const t = useT(), canvas = useRef(null), stage = useRef(null), tags = useRef(null), call = useRef({}), [ready, setReady] = useState(false), [failed, setFailed] = useState(false)
@@ -18,7 +18,7 @@ export function StageView({ boardId = 'half', rails = null, parts, view, fix, xr
       try {
         made = stage.current = canvas.current.stage = new Stage(canvas.current, {
           calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches, onMove: (...a) => call.current.onMove?.(...a), onPick: id => call.current.onPick?.(id),
-          onFrame: s => pinTags(call.current.t, s, tags.current, call.current.fix),
+          onFrame: s => pinTags(id => placeTag(call.current.t, id), s, tags.current, call.current.fix),
         })
       } catch { setFailed(true); return }
       const size = () => { const box = canvas.current.parentElement.getBoundingClientRect(); made.setInset(coveredBy(box, sheet?.current?.getBoundingClientRect())); made.resize(box.width, box.height) }
@@ -40,10 +40,10 @@ export function StageView({ boardId = 'half', rails = null, parts, view, fix, xr
 }
 
 // Hole names on the picture, kept beside their holes while the view turns.
-function pinTags(t, stage, box, fix) {
+export function pinTags(nameOf, stage, box, fix) {
   if (!box) return
   const [wrong, right, over] = box.children, a = fix?.from && stage.project(fix.from), b = fix?.to && stage.project(fix.to), leftToRight = a && b && b.x >= a.x
   const put = (el, text, at, side) => { const on = Boolean(text && at?.seen); el.classList.toggle('on', on); if (!on) return; if (el.textContent !== text) el.textContent = text; el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(${side < 0 ? 'calc(-100% - 9px)' : side > 0 ? '9px' : '-50%'}, ${side ? '8px' : '18px'})` }
-  put(wrong, a && placeTag(t, fix.from), a, leftToRight ? -1 : 1); put(right, b && placeTag(t, fix.to), b, leftToRight ? 1 : -1)
-  const h = stage.hovered; put(over, h && h !== fix?.from && h !== fix?.to ? placeTag(t, h) : '', h && stage.project(h), 0)
+  put(wrong, a && nameOf(fix.from), a, leftToRight ? -1 : 1); put(right, b && nameOf(fix.to), b, leftToRight ? 1 : -1)
+  const h = stage.hovered; put(over, h && h !== fix?.from && h !== fix?.to ? nameOf(h) : '', h && stage.project(h), 0)
 }

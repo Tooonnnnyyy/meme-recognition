@@ -1,13 +1,14 @@
 // The breadboard itself: ivory plastic, and the metal clips nobody ever sees.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { BOARDS, ROWS, getBoard } from '../core/board.js'
+import { ROWS, getBoard, kindOf } from '../core/board.js'
 import { BOARD_HEIGHT, deskOf, spotOf } from './layout.js'
 
 const INK = '#4b4f55', RED = '#d23a35', BLUE = '#2f62b8'
 const S = 52                         // texture pixels per pitch
 
-function paint(boardId, rails, kind) {
+// called: what a hole is called on the board, as { row, number }, where that differs.
+function paint(boardId, rails, kind, called = null) {
   const { board } = deskOf(boardId, rails), w = board.half * 2, d = board.front - board.back
   const canvas = document.createElement('canvas'); canvas.width = Math.round(w * S); canvas.height = Math.round(d * S)
   const g = canvas.getContext('2d'), X = x => (x + board.half) * S, Y = z => (z - board.back) * S
@@ -16,8 +17,8 @@ function paint(boardId, rails, kind) {
   const square = (x, y, a, fill) => { g.fillStyle = fill; g.fillRect(x - a / 2, y - a / 2, a, a) }
   const side = (x, y, a, b, turn, fill) => { g.save(); g.translate(x, y); g.rotate(turn); g.fillStyle = fill; g.beginPath(); g.moveTo(-a / 2, -a / 2); g.lineTo(a / 2, -a / 2); g.lineTo(b / 2, -b / 2); g.lineTo(-b / 2, -b / 2); g.fill(); g.restore() }
   const at = id => spotOf(id, { boardId, rails })
-  if (BOARDS[boardId].railGroups && !bump) {
-    const columns = BOARDS[boardId].columns, x0 = X(-(columns - 1) / 2 - 0.4), x1 = X((columns - 1) / 2 + 0.4)
+  if (kindOf(boardId).railGroups && !bump) {
+    const { columns } = kindOf(boardId), x0 = X(-(columns - 1) / 2 - 0.4), x1 = X((columns - 1) / 2 + 0.4)
     for (const id of ['T+', 'T-', 'B+', 'B-']) {
       const z = at(`${id}1`).z, other = at(`${id[0]}${id[1] === '+' ? '-' : '+'}1`).z, out = Math.sign(z - other), y = Y(z + out * 0.78)
       g.strokeStyle = film ? (id[1] === '+' ? 'rgba(255,150,140,.75)' : 'rgba(150,190,255,.75)') : id[1] === '+' ? RED : BLUE; g.lineWidth = S * 0.085
@@ -28,9 +29,9 @@ function paint(boardId, rails, kind) {
   }
   if (!bump) {
     g.fillStyle = film ? 'rgba(196,226,255,.8)' : INK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 ${S * 0.56}px "Atkinson Hyperlegible Next Variable", Arial, sans-serif`
-    const last = BOARDS[boardId].columns
-    for (let c = 1; c <= last; c++) if (c === 1 || c % 5 === 0) for (const [row, by] of [['j', -0.98], ['a', 0.98]]) { const p = at(`${row}${c}`); g.fillText(String(c), X(p.x), Y(p.z + by)) }
-    for (const r of ROWS) for (const [c, by] of [[1, -1.02], [last, 1.02]]) { const p = at(`${r}${c}`); g.fillText(r, X(p.x + by), Y(p.z)) }
+    const last = kindOf(boardId).columns, name = id => called?.(id) || { row: id[0], number: +id.slice(1) }
+    for (let c = 1; c <= last; c++) { const { number } = name(`a${c}`); if (number === 1 || number % 5 === 0) for (const [row, by] of [['j', -0.98], ['a', 0.98]]) { const p = at(`${row}${c}`); g.fillText(String(number), X(p.x), Y(p.z + by)) } }
+    for (const r of ROWS) for (const [c, by] of [[1, -1.02], [last, 1.02]]) { const p = at(`${r}${c}`); g.fillText(name(`${r}${c}`).row, X(p.x + by), Y(p.z)) }
   }
   for (const h of getBoard(boardId).holes) {
     const p = at(h.id), x = X(p.x), y = Y(p.z), a = S * 0.78, b = S * 0.4
@@ -66,17 +67,18 @@ function clipPlaces(boardId, rails) {
   return out
 }
 
-export function makeBoard({ boardId = 'half', rails = null }) {
+// glass: only what the X-ray shows, for a board whose plastic is in a photo.
+export function makeBoard({ boardId = 'half', rails = null, glass: only = false, called = null }) {
   const group = new THREE.Group(), { board } = deskOf(boardId, rails), depth = board.front - board.back
   const keepRight = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0), keepLeft = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0)
   const solid = new THREE.Group(), glass = new THREE.Group(), metal = new THREE.Group(); group.add(solid, glass, metal)
   const groove = 0.44, blocks = [[board.back, -groove], [groove, board.front]]
   // Plastic, in front of the sweep line.
   const ivory = new THREE.MeshStandardMaterial({ color: '#efede4', roughness: 0.58, clippingPlanes: [keepRight] })
-  const face = new THREE.MeshStandardMaterial({ map: paint(boardId, rails, 'colour'), normalMap: paint(boardId, rails, 'bump'), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.55, clippingPlanes: [keepRight] })
+  const face = only ? ivory : new THREE.MeshStandardMaterial({ map: paint(boardId, rails, 'colour'), normalMap: paint(boardId, rails, 'bump'), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.55, clippingPlanes: [keepRight] })
   // Plastic turned to glass, behind it.
   const pane = new THREE.MeshBasicMaterial({ color: '#7fc0ff', transparent: true, opacity: 0.07, depthWrite: false, clippingPlanes: [keepLeft], side: THREE.DoubleSide })
-  const film = new THREE.MeshBasicMaterial({ map: paint(boardId, rails, 'film'), transparent: true, depthWrite: false, clippingPlanes: [keepLeft] })
+  const film = new THREE.MeshBasicMaterial({ map: paint(boardId, rails, 'film', called), transparent: true, depthWrite: false, clippingPlanes: [keepLeft] })
   const rim = new THREE.LineBasicMaterial({ color: '#a8d5ff', transparent: true, opacity: 0.55, clippingPlanes: [keepLeft] })
   for (const [z0, z1] of blocks) {
     const box = new THREE.BoxGeometry(board.half * 2, BOARD_HEIGHT, z1 - z0); box.translate(0, -BOARD_HEIGHT / 2, (z0 + z1) / 2)

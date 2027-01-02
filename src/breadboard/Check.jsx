@@ -6,10 +6,12 @@ import { openPhoto, readInBackground } from './photo/open.js'
 import { byHand, nearestHole } from './photo/read.js'
 import { byTwoTaps, holeToAsk, rowsToTap } from './photo/rows.js'
 import { doubts, rename } from './photo/second.js'
+import { solidOf } from './photo/solid.js'
 import { storyFor } from './photo/story.js'
 import { Credit } from './Credit.jsx'
 import { Answer, Ask, Corners, Doubt, Fits, Gap, None, Numbers, Off, Rows, Title, Trail, Trouble } from './panels.jsx'
 import { PhotoStage } from './PhotoStage.jsx'
+import { Turnable } from './Turnable.jsx'
 import { holeName, holeTag, legTag, together } from './words.js'
 import sampleUrl from './photo/front/sample.webp'
 import { useT } from '../i18n/react.jsx'
@@ -103,6 +105,9 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   }, [ready, cut, found, marks, legsKnown])
   const waits = Boolean(verdict?.d && cut && !ways), story = useMemo(() => (verdict?.d && !waits ? storyFor(found.lens, found.boardId, verdict, { ...ways, nameOf, moves: steps }) : null), [verdict, waits, ways, nameOf, steps])
 
+  // The same answer as a thing that can be turned.
+  const photo = useRef(null), solid = useMemo(() => (!verdict?.d || verdict.kind === 'look' || (alarmOf(verdict) && !unplugged) ? null : solidOf(verdict, found.boardId)), [verdict, unplugged, found])
+
   // What the photo shows, and how much of it: all of it for questions about the board, two
   // holes for a question about those. The answer first shows the whole way of the current, and
   // then what there is to do, from close by; what may burn is said before that.
@@ -172,7 +177,10 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
     return <Answer {...shared} v={said} steps={steps} legsKnown={legsKnown} dark={dark} unplugged={unplugged} onDark={() => setDark(true)} onUnplugged={() => setUnplugged(true)} onThere={isThere} onTry={() => move(verdict)} onAgain={() => { setTold(false); setSteps(NONE) }} onMarks={e => go(Math.max(0, ENDS.indexOf(e ?? 'signal')))} />
   }
   return <>
-    <PhotoStage shot={shot} found={found || null} cut={cut?.canvas} keep={keep} linger={!wide} marks={list} dots={dots} notes={notes} every={Boolean(found) && (job === 'off' || (unsure && job === 'mark'))} ruler={Boolean(found) && job !== 'corners' && !(numbers && job === 'mark') && !story} aim={aim} aimed={aimed} turn={[job, at, taps.length].join()} stay={end === 'short'} nameOf={nameOf} label={t('breadboard.stage.photo')} story={story} onHole={put} onPoint={corner} onAim={a => { setAimed(a); setMissed(!a) }} onMiss={() => setMissed(true)} onThere={() => setThere(true)} onSettled={() => setTold(true)}>{shot.sample && <Credit of="start" />}</PhotoStage>
+    <PhotoStage shot={shot} found={found || null} cut={cut?.canvas} keep={keep} linger={!wide} marks={list} dots={dots} notes={notes} every={Boolean(found) && (job === 'off' || (unsure && job === 'mark'))} ruler={Boolean(found) && job !== 'corners' && !(numbers && job === 'mark') && !story} aim={aim} aimed={aimed} turn={[job, at, taps.length].join()} stay={end === 'short'} nameOf={nameOf} label={t('breadboard.stage.photo')} story={story} onHole={put} onPoint={corner} onAim={a => { setAimed(a); setMissed(!a) }} onMiss={() => setMissed(true)} onThere={() => setThere(true)} onSettled={() => setTold(true)} hold={photo}>
+      {shot.sample && <Credit of="start" />}
+      <Turnable t={t} photo={photo} frameOf={() => shot.frames[0]} found={found} solid={solid} ways={ways} nameOf={nameOf} legOf={leg => legTag(t, leg, legsKnown)} ready={Boolean(told && story)} onTold={() => setTold(true)} />
+    </PhotoStage>
     {/* The second press of a double click is meant for the button that was there before. */}
     <section className="note" onClickCapture={e => { const now = { at: performance.now(), x: e.clientX, y: e.clientY }, was = pressed.current; if (was && now.at - was.at < 400 && Math.hypot(now.x - was.x, now.y - was.y) < 20) e.stopPropagation(); else pressed.current = now }}>
       {panel()}

@@ -30,16 +30,23 @@ function wire(part, [a, b]) {
   return { group: g, path: (i, j) => { const p = sample(line([V(a.x, a.y + DEEP, a.z), ...run, V(b.x, b.y + DEEP, b.z)]), 90); return i < j ? p : p.reverse() } }
 }
 
+// A wire to somewhere outside the picture: it goes into one hole and its other end is open.
+export function makeLead(points, color, first) {
+  const g = new THREE.Group(), [hole] = points, run = [V(hole.x, hole.y - 0.1, hole.z), ...points.slice(1)], pin = shade(new THREE.Mesh(new THREE.BoxGeometry(0.25, 1.9, 0.25), steel())); pin.position.set(hole.x, hole.y - 0.9, hole.z)
+  g.add(pin, shade(tube(run, 0.24, plastic(color, 0.42), 90))); const all = sample(line([V(hole.x, hole.y + DEEP, hole.z), ...run]), 90)
+  return { group: g, path: (i, j) => ((i < j) === first ? all : [...all].reverse()) }
+}
+
 const BANDS = { 220: ['#b3221c', '#b3221c', '#6b3a1c', '#c9a13b'], 330: ['#dd6a1e', '#dd6a1e', '#6b3a1c', '#c9a13b'], 1000: ['#6b3a1c', '#17181a', '#b3221c', '#c9a13b'], 10000: ['#6b3a1c', '#17181a', '#dd6a1e', '#c9a13b'] }
 function resistor(part, [a, b]) {
-  const g = new THREE.Group(), d = Math.hypot(a.x - b.x, a.z - b.z), flat = d >= 3.1, y = flat ? 0.72 : 2.6, dir = V(b.x - a.x, 0, b.z - a.z).normalize(), half = 1.25
+  const g = new THREE.Group(), d = Math.hypot(a.x - b.x, a.z - b.z), flat = d >= 2.9, y = flat ? 0.72 : 2.6, dir = V(b.x - a.x, 0, b.z - a.z).normalize(), half = 1.25
   const middle = V((a.x + b.x) / 2, y, (a.z + b.z) / 2)
   const p = flat ? middle.clone().addScaledVector(dir, -half) : V(a.x, y - half, a.z), q = flat ? middle.clone().addScaledVector(dir, half) : V(a.x, y + half, a.z)
   const leg = (from, to) => (flat ? [V(from.x, DEEP, from.z), V(from.x, y - 0.35, from.z), V(from.x, y, from.z).addScaledVector(dir, from === a ? 0.3 : -0.3), to] : null)
   const legs = flat ? [leg(a, p), leg(b, q)] : [[V(a.x, DEEP, a.z), p], [V(b.x, DEEP, b.z), V(b.x, y + half + 0.1, b.z), V((a.x + b.x) / 2, y + half + 0.7, (a.z + b.z) / 2), q]]
   for (const l of legs) g.add(shade(tube(l, 0.11, steel(), 24, 0.2)))
   const shape = [[0, -half], [0.3, -half], [0.44, -half + 0.12], [0.46, -half + 0.45], [0.38, -half + 0.62], [0.38, half - 0.62], [0.46, half - 0.45], [0.44, half - 0.12], [0.3, half], [0, half]].map(([r, h]) => new THREE.Vector2(r, h))
-  const body = new THREE.Group(); body.add(shade(new THREE.Mesh(new THREE.LatheGeometry(shape, 24), plastic('#d8bd8d', 0.6))))
+  const body = new THREE.Group(); body.add(shade(new THREE.Mesh(new THREE.LatheGeometry(shape, 24), plastic(part.tint || '#d8bd8d', 0.6))))
   ;(BANDS[part.ohms] || BANDS[220]).forEach((color, k) => { const at = [-0.82, -0.36, 0.02, 0.84][k], r = Math.abs(at) > 0.6 ? 0.468 : 0.39, m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.17, 24, 1, true), plastic(color, 0.45)); m.position.y = at; body.add(m) })
   body.position.copy(p).add(q).multiplyScalar(0.5); body.quaternion.setFromUnitVectors(V(0, 1, 0), q.clone().sub(p).normalize()); g.add(body)
   const run = sample(line([...legs[0], ...[...legs[1]].reverse()]), 50)
@@ -50,7 +57,7 @@ const glowMap = (() => { let t = null; return () => { if (t) return t; const c =
 
 // ends = [long leg (plus), short leg (minus)]
 function led(part, [a, b]) {
-  const g = new THREE.Group(), color = new THREE.Color(LAMP_COLORS[part.color] || LAMP_COLORS.red), y = 2.7, m = V((a.x + b.x) / 2, y, (a.z + b.z) / 2), dir = V(b.x - a.x, 0, b.z - a.z).normalize()
+  const g = new THREE.Group(), color = new THREE.Color(part.tint || LAMP_COLORS[part.color] || LAMP_COLORS.red), y = 2.7, m = V((a.x + b.x) / 2, y, (a.z + b.z) / 2), dir = V(b.x - a.x, 0, b.z - a.z).normalize()
   const foot = s => m.clone().addScaledVector(dir, s * 0.5), legs = [[V(a.x, DEEP, a.z), V(a.x, 0.9, a.z), foot(-1)], [V(b.x, DEEP, b.z), V(b.x, 0.9, b.z), foot(1)]]
   for (const l of legs) g.add(shade(tube(l, 0.1, steel(), 20, 0.3)))
   const lens = new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity: 0.8, roughness: 0.18, clearcoat: 0.6, emissive: color, emissiveIntensity: 0 })
@@ -61,7 +68,7 @@ function led(part, [a, b]) {
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowMap(), color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); halo.position.copy(m).add(V(0, 1.7, 0)); halo.scale.setScalar(15); g.add(halo)
   const lamp = new THREE.PointLight(color, 0, 26, 1.6); lamp.position.copy(m).add(V(0, 2.2, 0)); g.add(lamp)
   const run = sample(line([...legs[0], m.clone().add(V(0, 1.5, 0)), ...[...legs[1]].reverse()]), 50)
-  return { group: g, path: (i, j) => (i < j ? run : [...run].reverse()), light: k => { lens.emissiveIntensity = 0.06 + k * 2.2; lens.opacity = 0.8 + 0.2 * k; halo.material.opacity = 0.85 * k; lamp.intensity = 150 * k } }
+  return { group: g, path: (i, j) => (i < j ? run : [...run].reverse()), light: (k, glare = 1) => { lens.emissiveIntensity = 0.06 + k * (0.7 + 1.5 * glare); lens.opacity = 0.8 + 0.2 * k; halo.material.opacity = 0.85 * k; lamp.intensity = 150 * k * glare } }
 }
 
 function button(part, e) {

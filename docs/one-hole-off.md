@@ -26,6 +26,9 @@ So far it checks one circuit: one LED, one resistor, two wires to an Arduino.
 - Numbers that cannot be read: one question ("Is the hole in the yellow ring printed a20?").
 - Rails of long boards are sometimes cut in the middle. Where that decides the answer, the page asks.
 - Where the holes do not fit, the person taps the four corner holes; the grid is then pulled onto the real holes.
+- After the answer, **3D** lifts the board out of the photo, to look at it from the side. Taken from the photo: the
+  table, where the phone stood, every hole, the way of the two wires and the colours of the parts. Drawn from a model:
+  the metal strips, the resistor and the lamp, standing in the holes that were marked. What the board hid stays dark.
 
 ## What was measured
 
@@ -76,7 +79,7 @@ Mac has one, but nobody has tried it there yet. Where there is none, the page as
 | `src/breadboard/core/` | The board, the circuit, lessons, faults, the diagnosis. No pixels. |
 | `src/breadboard/vision/` | Finds the board and its holes; reads what is plugged in |
 | `src/breadboard/photo/` | Careful reading of one photo, cut-out, lines along parts, the X-ray, the second look |
-| `src/breadboard/scene/` | The 3D board of the practice page |
+| `src/breadboard/scene/` | The 3D board of the practice page, and the one that stands up out of a photo |
 | `scripts/breadboard-reader/` | How the network was trained, and how to train it again |
 | `tests/breadboard-*.test.js` | `node --test tests/breadboard-*.test.js` |
 

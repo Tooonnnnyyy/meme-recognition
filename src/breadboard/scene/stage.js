@@ -9,7 +9,7 @@ import { BOARD_HEIGHT, deskOf, spotOf, UNO } from './layout.js'
 import { makePart, makeUno } from './parts.js'
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
-const ease = t => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2)
+export const ease = t => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2)
 const DEEP = -1.7, BEADS = 110, AMBER = '#ffb938', COLD = '#ff5a4d', GOOD = '#46d98a'
 const LIT = { mat: new THREE.Color('#ffffff') }, DARK = { mat: new THREE.Color('#33567a') }
 
@@ -24,7 +24,7 @@ function matTexture() {
 
 export class Stage {
   constructor(canvas, { onMove = () => {}, onPick = () => {}, onFrame = () => {}, calm = false } = {}) {
-    Object.assign(this, { calm, canvas, onMove, onPick, onFrame, xray: 0, goal: 0, inset: { right: 0, bottom: 0 }, parts: [], models: new Map(), time: 0, slow: 0 })
+    Object.assign(this, { calm, canvas, onMove, onPick, onFrame, xray: 0, goal: 0, inset: { right: 0, bottom: 0 }, parts: [], models: new Map(), time: 0, slow: 0, bead: 1, glare: 1 })
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1; r.localClippingEnabled = true
     this.scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(r); this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture; pm.dispose()
@@ -65,16 +65,17 @@ export class Stage {
       const turn = p.type === 'wire' ? { ...p, lane: (lane++ % 3) - 1 } : p, key = JSON.stringify(turn); alive.add(p.id)
       const old = this.models.get(p.id); if (old?.key === key) continue
       if (old) this.drop(old)
-      const model = makePart(turn, p.ends.map(e => this.spot(e))); if (!model) { this.models.delete(p.id); continue }
+      const model = this.make(turn); if (!model) { this.models.delete(p.id); continue }
       this.desk.add(model.group); this.models.set(p.id, { ...model, key })
     }
     for (const [id, m] of this.models) if (!alive.has(id)) { this.drop(m); this.models.delete(id) }
   }
+  make(part) { return makePart(part, part.ends.map(e => this.spot(e))) }
   drop(model) { model.group.removeFromParent(); model.group.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose() } }) }
 
   // lamps: { id: 0..1 }, pressed: [ids], flows: [{ legs: [{ part, from, to }], stopsAt }], fix: { from, to }, nets: [clips in use]
   setState({ lamps = {}, pressed = [], flows = [], fix = null, nets = [] }) {
-    for (const p of this.parts) { const m = this.models.get(p.id); m?.light?.(lamps[p.id] || 0); m?.press?.(pressed.includes(p.id)) }
+    for (const p of this.parts) { const m = this.models.get(p.id); m?.light?.(lamps[p.id] || 0, this.glare); m?.press?.(pressed.includes(p.id)) }
     this.flows = flows.map(f => this.track(f)).filter(f => f.length > 2)
     this.hot.clear(); for (const { net, color } of nets) this.hot.add(this.board.glow(net, color || AMBER))
     this.marks.clear(); this.fix = fix
@@ -186,11 +187,14 @@ export class Stage {
       if (m.userData.look) { const { a, b, look } = m.userData, t = this.calm ? 1 : (this.time % 2.1) / 2.1, k = ease(Math.min(1, Math.max(0, (t - 0.12) / 0.45))); m.position.lerpVectors(a, b, k).setY(a.y + (b.y - a.y) * k + Math.sin(k * Math.PI) * (2.2 + a.distanceTo(b) * 0.18)); look.opacity = 0.8 * Math.min(1, t / 0.12, this.calm ? 1 : (1 - t) / 0.12) }
     }
     this.flow(this.xray > 0.97)
-    if (this.glide) { const g = this.glide; g.t = Math.min(1, g.t + dt / 0.9); const k = ease(g.t); this.controls.target.lerpVectors(g.from.at, g.to.at, k); this.camera.position.lerpVectors(g.from.eye, g.to.eye, k); if (g.t === 1) this.glide = null }
-    this.controls.update(); this.camera.updateMatrixWorld()
+    this.steer(dt); this.camera.updateMatrixWorld()
     this.renderer.setClearColor(0x000000, 0)
     this.renderer.render(this.scene, this.camera)
     this.onFrame(this)
+  }
+  steer(dt) {
+    if (this.glide) { const g = this.glide; g.t = Math.min(1, g.t + dt / 0.9); const k = ease(g.t); this.controls.target.lerpVectors(g.from.at, g.to.at, k); this.camera.position.lerpVectors(g.from.eye, g.to.eye, k); if (g.t === 1) this.glide = null }
+    this.controls.update()
   }
   flow(on) {
     const list = on ? this.flows || [] : []; let n = 0; const m = new THREE.Matrix4(), p = V(), one = V(1, 1, 1), q = new THREE.Quaternion()
@@ -199,7 +203,7 @@ export class Stage {
       for (let d = shift; d < f.total && n < BEADS; d += gap) {
         let i = 1; while (i < f.at.length - 1 && f.at[i] < d) i++
         p.lerpVectors(f[i - 1], f[i], (d - f.at[i - 1]) / (f.at[i] - f.at[i - 1] || 1))
-        const end = f.broken ? Math.min(1, (f.total - d) / 2.5) : 1; m.compose(p, q, one.setScalar(0.35 + 0.65 * end)); this.beads.setMatrixAt(n++, m)
+        const end = f.broken ? Math.min(1, (f.total - d) / 2.5) : 1; m.compose(p, q, one.setScalar((0.35 + 0.65 * end) * this.bead)); this.beads.setMatrixAt(n++, m)
       }
     }
     this.beads.count = n; this.beads.instanceMatrix.needsUpdate = true

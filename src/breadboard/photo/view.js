@@ -48,6 +48,8 @@ export class PhotoView {
   // `sharp` is a larger copy of the picture for when it is shown enlarged.
   setPicture(picture, cut, sharp = null) { this.sharp = sharp; this.still = null; const old = this.picture && { picture: this.picture, cut: this.cut, film: this.films.get(this.picture) }; this.picture = picture; this.cut = cut; if (old && old.picture !== picture && !this.calm) this.fade = { ...old, at: performance.now() }; this.kick() }
   film(picture = this.picture) { if (!this.films.has(picture)) this.films.set(picture, develop(picture, this.lens, this.boardId, this.size)); return this.films.get(picture) }
+  // The whole photo under X-ray, without current, rings and names.
+  negative() { const sheet = canvasOf(...this.size), c = sheet.getContext('2d'); for (const layer of [this.film(), this.cut]) if (layer) c.drawImage(layer, 0, 0, ...this.size); return sheet }
   setStory(story, { from = 0 } = {}) { this.still = null; this.story = story; this.settled = false; if (this.began !== null) this.started = performance.now() - from / SPEED - (this.calm ? 1e6 : 0); this.kick() }
 
   play(now = performance.now()) { this.still = null; this.film(); this.began = now - (this.calm ? 1e6 : 0); this.started = this.began + SWEEP + WAIT; this.settled = false; this.kick() }

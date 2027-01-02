@@ -1,6 +1,6 @@
 // Where everything lies on the desk, in pitches (one hole to the next = 1).
 // x runs along the board, z towards the person, y up; the top of the board is y = 0.
-import { BOARDS, LAST_V } from '../core/board.js'
+import { LAST_V, kindOf } from '../core/board.js'
 import { holePlace } from '../vision/tracker.js'
 
 const MM = 1 / 2.54
@@ -11,7 +11,7 @@ const PINS = { AREF: [23.88, 50.8], GND: [26.42, 50.8], 13: [28.96, 50.8], 12: [
 export const UNO = { width: 68.58 * MM, depth: 53.34 * MM, pins: PINS, headerTop: 8.5 * MM + 0.9 - BOARD_HEIGHT }
 
 export function deskOf(boardId, rails = null) {
-  const { columns, railGroups } = BOARDS[boardId]
+  const { columns, railGroups } = kindOf(boardId)
   const near = side => rails?.[side]?.near ?? 2.8
   const back = railGroups ? -near('top') - 2.15 : -2.2, front = LAST_V + (railGroups ? near('bottom') + 2.15 : 2.2)
   const middle = LAST_V / 2, half = (columns - 1) / 2 + 2.05
@@ -26,7 +26,7 @@ export function spotOf(id, { boardId = 'half', rails = null } = {}) {
     return { x: uno.left + pin[0] * MM, y: UNO.headerTop, z: uno.back + UNO.depth - pin[1] * MM }
   }
   const place = holePlace(id, boardId, rails, true); if (!place) return null
-  return { x: place[0] - (BOARDS[boardId].columns - 1) / 2, y: 0, z: place[1] - LAST_V / 2 }
+  return { x: place[0] - (kindOf(boardId).columns - 1) / 2, y: 0, z: place[1] - LAST_V / 2 }
 }
 
 // How much of the picture the paper with the text covers, at its right or at the bottom.
