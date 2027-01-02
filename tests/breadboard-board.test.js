@@ -41,5 +41,6 @@ test('a long board with 64 rows is known by its name, but no list offers it', ()
 test('a rail that the photo does not show is only guessed at, until somebody finds a leg in it', () => {
   const rails = { top: { near: 2.8, score: 0 }, bottom: { near: 2.8, score: 0.9 } }; assert.deepEqual(['T+3', 'T-1', 'B+3', 'a5', 'j5'].map(id => guessedAt(rails, id)), [true, true, false, false, false]); assert.equal(guessedAt(null, 'T+3'), false)
   const now = provenBy(rails, ['a5', 'T-7', null, 'pin:13']); assert.equal(guessedAt(now, 'T+3'), false); assert.equal(now.top.near, 2.8); assert.equal(guessedAt(rails, 'T+3'), true, 'what was found in the photo stays as it was')
+  assert.ok(!provenBy({ ...rails, top: { ...rails.top, off: true } }, ['T-7']).top.off, 'somebody put a leg in it: it is there after all')
   assert.equal(provenBy(rails, ['a5', 'B-7']), rails); assert.equal(provenBy(null, ['T-7']), null)
 })

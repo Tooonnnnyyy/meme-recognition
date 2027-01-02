@@ -70,19 +70,22 @@ export function follower(cut, w, h, lens) {
 
   // How a cell looks, with light and shade counting for little.
   const look = k => { const r = tint[k * 3], g = tint[k * 3 + 1], b = tint[k * 3 + 2], m = (r + g + b) / 3; return [(r - g) / (m + 0.15), (g - b) / (m + 0.15), 0.35 * Math.log(m + 0.05)] }
+  const apart = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]), middle = all => [0, 1, 2].map(t => all.map(l => l[t]).sort((a, b) => a - b)[all.length >> 1])
+  const HOUSING = FINE * 7, black = l => Math.abs(l[0]) + Math.abs(l[1]) < 0.3 && l[2] < -0.33
 
   // A wire to the Arduino: all ways along what lies on the board, from its hole on. What a
-  // wire does not do is counted apart as odd: cross bare board, turn on the spot, step over an
-  // edge between two colours, run along another part, be as thick as a hand or as thin as dust.
-  function roam(from) {
+  // wire does not do is counted apart as odd: cross bare board, turn on the spot, look different
+  // from itself (own, once that is known; the black housing at its beginning may), run along
+  // another part, be as thick as a hand or as thin as dust.
+  function roam(from, own) {
     const [i0, j0] = cellOf(from), size = W * Hh, cost = new Float64Array(size).fill(Infinity), back = new Int32Array(size).fill(-1), odd = new Float32Array(size), long = new Float32Array(size), hx = new Float32Array(size), hy = new Float32Array(size), looks = [], heap = new Heap(), start = j0 * W + i0; cost[start] = 0; heap.push(start, 0)
     while (heap.size) {
-      const [k, c] = heap.pop(); if (c > cost[k]) continue; const i = k % W, j = Math.floor(k / W), here = looks[k] ||= look(k), sure = Math.hypot(hx[k], hy[k])
+      const [k, c] = heap.pop(); if (c > cost[k]) continue; const i = k % W, j = Math.floor(k / W), sure = Math.hypot(hx[k], hy[k])
       for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
         const p = i + a, q = j + b, n = q * W + p; if ((!a && !b) || p < 0 || q < 0 || p >= W || q >= Hh || !inside[n]) continue
         const step = Math.hypot(a, b), ax = a / step, ay = b / step, turn = long[k] > FINE ? Math.max(0, 0.8 - (hx[k] * ax + hy[k] * ay) / (sure || 1)) : 0
-        const bare = (1 - Math.min(1, on[n] / 0.5)) ** 2, there = looks[n] ||= look(n), edge = Math.max(0, Math.abs(there[0] - here[0]) + Math.abs(there[1] - here[1]) + Math.abs(there[2] - here[2]) - 0.12 * step)
-        const strange = odd[k] + 14 * edge + (42 * bare + 36 * turn + (bulk.wire[n] ? 5 : 0) + (taken[n] === 1 ? 3 : 0) + (depth[n] < FINE * 0.25 ? 1.5 : 0)) * step; if (strange > 700) continue
+        const bare = (1 - Math.min(1, on[n] / 0.5)) ** 2, there = own && (looks[n] ||= look(n)), other = !own || (long[k] < HOUSING && black(there)) ? 0 : Math.max(0, apart(there, own) - 0.45)
+        const strange = odd[k] + (42 * bare + 14 * other + 36 * turn + (bulk.wire[n] ? 5 : 0) + (taken[n] === 1 ? 3 : 0) + (depth[n] < FINE * 0.25 ? 1.5 : 0)) * step; if (strange > 700) continue
         const next = c + (1 + 4 / (1 + depth[n])) * step + strange - odd[k]; if (next >= cost[n]) continue
         cost[n] = next; back[n] = k; odd[n] = strange; long[n] = long[k] + step; hx[n] = hx[k] * 0.85 + ax * 0.15; hy[n] = hy[k] * 0.85 + ay * 0.15; heap.push(n, next)
       }
@@ -90,36 +93,54 @@ export function follower(cut, w, h, lens) {
     return { cost, back, odd, long, hx, hy }
   }
 
+  // The look of a wire, from its first bit. Over the hole there often is a black housing: then
+  // it is the look of what comes after the place where that bit changes most clearly. What is
+  // black further up than a housing is long is a black wire.
+  function ownLook(way) {
+    const all = way.map(look), start = Math.round(FINE * 1.5), last = Math.min(all.length - FINE * 2, FINE * 12); if (all.length <= start) return null; let at = 0, most = 0, pair = null
+    for (let p = start + FINE; p <= last; p++) {
+      const one = all.slice(start, p), two = all.slice(p, p + FINE * 4), a = middle(one), b = middle(two); if (apart(a, b) < 0.3) continue
+      const fits = one.filter(l => apart(l, a) < apart(l, b)).length / one.length + two.filter(l => apart(l, b) < apart(l, a)).length / two.length; if (fits > most) { most = fits; at = p; pair = [a, b] }
+    }
+    return !pair ? middle(all.slice(start, FINE * 8)) : at < HOUSING && black(pair[0]) ? pair[1] : pair[0]
+  }
+
   // A wire has one colour from end to end, only its housing is black. Light and shade do not
   // count as another colour, crossing something does for that short bit: the share of the way
   // that looks different.
-  const black = l => Math.abs(l[0]) + Math.abs(l[1]) < 0.3 && l[2] < -0.33
   function motley(way) {
     const all = way.slice(Math.round(FINE * 1.5)).map(look), later = all.filter((l, k) => k > FINE * 8 || !black(l)); if (!later.length) return 0
-    const usual = [0, 1, 2].map(t => later.map(l => l[t]).sort((a, b) => a - b)[later.length >> 1]); let sum = 0
-    for (const l of later) sum += Math.min(1.5, Math.max(0, Math.abs(l[0] - usual[0]) + Math.abs(l[1] - usual[1]) + Math.abs(l[2] - usual[2]) - 0.45)); return sum / all.length
+    const usual = middle(later); return later.reduce((sum, l) => sum + Math.min(1.5, Math.max(0, apart(l, usual) - 0.45)), 0) / all.length
   }
 
-  // It is followed to where it leaves the board, and of several such places to the one that is
-  // least odd for a wire. If it gets lost before, as far as it can be seen.
+  // It is followed twice: first to learn from its beginning how it looks, then along that look.
+  // So it does not change over to another wire that it touches or crosses.
   function outwards(from) {
-    const s = roam(from), [i0, j0] = cellOf(from), passed = new Uint8Array(W * Hh); for (const k of s.back) if (k >= 0) passed[k] = 1
+    const first = leave(from, roam(from)), own = first && ownLook(first.way), found = own ? leave(from, roam(from, own)) : first
+    return found && { way: found.out ? [...found.way, ...onward(found.way)] : found.way, odd: found.odd, own }
+  }
+
+  // To where it leaves the board, and of several such places to the one that is least odd for
+  // a wire. If it gets lost before, as far as it can be seen.
+  function leave(from, s) {
+    const [i0, j0] = cellOf(from), passed = new Uint8Array(W * Hh); for (const k of s.back) if (k >= 0) passed[k] = 1
     const off = (i, j) => i < 0 || j < 0 || i >= W || j >= Hh || !inside[j * W + i], ends = []; let best = -1, most = 0, out = null, least = 420
     for (let k = 0; k < on.length; k++) {
-      if (!Number.isFinite(s.cost[k]) || on[k] < 0.5 || depth[k] < FINE * 0.14) continue; const i = k % W, j = Math.floor(k / W); if (Math.hypot(i - i0, j - j0) <= 3 * FINE) continue
-      if (!passed[k]) { const r = FINE * 0.6 / (Math.hypot(s.hx[k], s.hy[k]) || 1); if (off(Math.round(i + s.hx[k] * r), Math.round(j + s.hy[k] * r))) ends.push({ k, sum: s.odd[k] + s.long[k] * 0.05 }) }
-      const gain = s.long[k] * 3.3 - s.cost[k] * 0.72; if (!bulk.resistor[k] && gain > most) { most = gain; best = k }
+      if (!Number.isFinite(s.cost[k]) || on[k] < 0.5 || depth[k] < FINE * 0.14) continue; const i = k % W, j = Math.floor(k / W); const far = Math.hypot(i - i0, j - j0) > 3 * FINE; if (Math.hypot(i - i0, j - j0) < FINE * 0.4) continue
+      if (!passed[k]) { const r = FINE * 0.6 / (Math.hypot(s.hx[k], s.hy[k]) || 1); if (off(Math.round(i + s.hx[k] * r), Math.round(j + s.hy[k] * r))) ends.push({ k, far, sum: s.odd[k] + s.long[k] * 0.05 }) }
+      const gain = s.long[k] * 3.3 - s.cost[k] * 0.72; if (far && !bulk.resistor[k] && gain > most) { most = gain; best = k }
     }
-    for (const { k, sum } of ends.sort((a, b) => a.sum - b.sum)) { if (sum >= least) break; const way = trail(s.back, k), all = sum + 150 * motley(way); if (all < least) { least = all; out = way } }
-    const way = out || (best < 0 ? [] : trail(s.back, best)); return !way.length || held(way) <= 0.8 ? null : out ? [...way, ...onward(way)] : way
+    // Right beside its hole it leaves the board only when there is no other way at all.
+    for (const { k, sum } of ends.filter(e => e.far || best < 0).sort((a, b) => a.sum - b.sum)) { if (sum >= least) break; const way = trail(s.back, k), all = sum + 150 * motley(way); if (all < least) { least = all; out = way } }
+    const way = out || (best < 0 ? [] : trail(s.back, best)); return !way.length || held(way) <= 0.8 ? null : { way, out, odd: out ? least : 420 + s.odd[best] }
   }
 
   // Beside the board nothing is cut out. There a wire is followed by its look, for as long as
   // that is narrow enough to be a wire: on a table of the same colour it is lost at once.
   function onward(way) {
-    const tail = way.slice(-2 * FINE), end = tail.at(-1), start = tail[0], usual = [0, 1, 2].map(t => tail.map(k => look(k)[t]).sort((a, b) => a - b)[tail.length >> 1]), thick = tail.map(k => depth[k]).sort((a, b) => a - b)[tail.length >> 1], R = Math.ceil(thick * 1.5 + 3), out = []
+    const tail = way.slice(-2 * FINE), end = tail.at(-1), start = tail[0], usual = middle(tail.map(look)), thick = tail.map(k => depth[k]).sort((a, b) => a - b)[tail.length >> 1], R = Math.ceil(thick * 1.5 + 3), out = []
     let x = end % W, y = Math.floor(end / W), hx = x - start % W, hy = y - Math.floor(start / W), miss = 0, n = Math.hypot(hx, hy) || 1; hx /= n; hy /= n
-    const same = (i, j) => { const p = Math.round(i), q = Math.round(j); if (p < 0 || q < 0 || p >= W || q >= Hh) return null; const l = look(q * W + p); return Math.abs(l[0] - usual[0]) + Math.abs(l[1] - usual[1]) + Math.abs(l[2] - usual[2]) < 0.45 }
+    const same = (i, j) => { const p = Math.round(i), q = Math.round(j); if (p < 0 || q < 0 || p >= W || q >= Hh) return null; return apart(look(q * W + p), usual) < 0.45 }
     while (out.length < 14 * FINE) {
       const at = o => same(x + hx - hy * o, y + hy + hx * o); if (at(0) === null) break; let from = null
       for (let d = 0; d <= R / 2 && from === null; d++) from = at(d) ? d : at(-d) ? -d : null
@@ -140,14 +161,35 @@ export function follower(cut, w, h, lens) {
     if (isPin(to)) return line; const end = lens.hole(to), old = line.at(-1), from = line.slice(0, -1).filter(p => Math.hypot(p[0] - old[0], p[1] - old[1]) > pitch * 1.3); return [...(from.length ? from : [line[0]]), end]
   }
 
+  // A wire to the Arduino from its hole on, and how odd that way is for a wire.
+  function wire(hole) { const found = outwards(hole); return found && { ...found, out: soft(found.way.map(spotOf), [hole, null]) } }
+  // Were two wires led along one? Then they lie on each other for some holes and look alike: from where on.
+  // And do they cross before their housings end?
+  function against({ out: p, own }, { out: q, own: other }) {
+    let run = 0, most = 0, at = p.length; p.forEach(([x, y], k) => { run = q.some(([s, t]) => Math.hypot(x - s, y - t) < pitch * 0.3) ? run + 1 : 0; if (run > most) { most = run; at = k + 1 - run } })
+    const side = ([x, y], [a, b], [c, d]) => Math.sign((c - a) * (y - b) - (d - b) * (x - a)), [f, g] = [p, q].map(l => l.slice(0, FINE * 2.5)), crossed = f.some((a, i) => i && g.some((b, j) => j && side(f[i - 1], g[j - 1], b) * side(a, g[j - 1], b) < 0 && side(g[j - 1], f[i - 1], a) * side(b, f[i - 1], a) < 0))
+    return { same: most * 2 > FINE * 3 && (!own || !other || apart(own, other) < 0.25), at, crossed }
+  }
+
   const self = {
     lamp,
     // All parts at once. Wires first, then the parts with two known ends, which keep off
     // them; then the wires once more, now that it is known what is not a wire.
     trace(parts) {
       const lines = new Map(), holes = parts.flatMap(p => p.ends.filter(e => !isPin(e)).map(e => ({ id: p.id, at: cellOf(lens.hole(e)) }))), wires = parts.filter(p => p.type === 'wire'), rest = parts.filter(p => p.type !== 'wire')
-      const keepOff = (list, me) => { taken = new Uint8Array(W * Hh); for (const p of list) { const l = lines.get(p.id); if (l && p !== me) claim(l.line.map(q => { const [i, j] = cellOf(q); return j * W + i }), holes.filter(h => h.id !== p.id).map(h => h.at)) } }
-      for (const [list, off] of [[wires, []], [rest, wires], [wires, rest]]) for (const p of list) { keepOff(off, p); const line = self.lineOf(p, ...p.ends); if (line || !lines.has(p.id)) lines.set(p.id, line && { line, ends: p.ends }) }
+      const avoid = list => { taken = new Uint8Array(W * Hh); for (const l of list) if (l) claim(l.line.map(q => { const [i, j] = cellOf(q); return j * W + i }), holes.filter(h => h.id !== l.id).map(h => h.at)) }, known = list => list.map(p => lines.get(p.id))
+      // l.out is a wire from its hole on, l.line any part from its first end to its second.
+      const whole = (p, l) => l && { ...l, id: p.id, ends: p.ends, line: l.out && isPin(p.ends[0]) ? [...l.out].reverse() : l.out || l.line }, wayOf = p => whole(p, wire(lens.hole(p.ends.find(e => !isPin(e)))))
+      for (const [list, off] of [[wires, []], [rest, wires], [wires, rest]]) for (const p of list) { avoid(known(off)); const line = p.type !== 'wire' && self.lineOf(p, ...p.ends), l = p.type === 'wire' ? wayOf(p) : whole(p, line && { line }); if (l || !lines.has(p.id)) lines.set(p.id, l || null) }
+      // The two wires are never one and the same, and two housings side by side do not change places. Where it
+      // came out so, one of them or both have to look for another way, and the least odd pair is kept.
+      const [a, b] = wires, one = a && lines.get(a.id), two = b && lines.get(b.id), how = one && two && against(one, two)
+      if (how && (how.same || how.crossed)) {
+        const anew = (w, off) => { avoid([...known(rest), off]); return wayOf(w) }, pairs = [[one, two], [anew(a, two), two], [one, anew(b, one)], [anew(a, one), anew(b, two)]].map(([p, q]) => { const h = p && q && against(p, q); return h && !h.same && { p, q, odd: p.odd + q.odd + (h.crossed ? 200 : 0) } }).filter(Boolean).sort((p, q) => p.odd - q.odd), best = pairs[0]
+        // Is there none, the one that came there the odder way ends where they meet, and both if neither did.
+        const upTo = (w, l, other) => { if (l.odd < other.odd - 20) return l; const out = l.out.slice(0, against(l, other).at); return out.length > FINE / 2 ? whole(w, { ...l, out }) : null }
+        lines.set(a.id, best ? best.p : upTo(a, one, two)); lines.set(b.id, best ? best.q : upTo(b, two, one))
+      }
       taken = new Uint8Array(W * Hh)
       // Also for a part with one leg somewhere else than in the photo: the same way, with a new last bit.
       return { lineOf: (part, from, to = null) => {
@@ -157,7 +199,7 @@ export function follower(cut, w, h, lens) {
       } }
     },
     lineOf(part, from, to) {
-      if (isPin(from) || isPin(to)) { const hole = lens.hole(isPin(from) ? to : from), way = outwards(hole); if (!way) return null; const line = soft(way.map(spotOf), [hole, null]); return isPin(from) ? line.reverse() : line }
+      if (isPin(from) || isPin(to)) { const line = wire(lens.hole(isPin(from) ? to : from))?.out ?? null; return line && isPin(from) ? line.reverse() : line }
       const a = lens.hole(from), b = lens.hole(to), reach = Math.max(11 * FINE, Math.hypot(a[0] - b[0], a[1] - b[1]) / cell * 1.6); let way
       if (part.type === 'led') { const head = lamp([from, to]); if (!head) return null; way = [...between(a, head.at, reach, 'led'), ...between(b, head.at, reach, 'led').reverse()] } else way = throughBody(a, b, reach)
       // A way that is mostly another part's is not seen, only guessed.

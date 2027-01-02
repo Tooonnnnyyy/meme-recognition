@@ -1,5 +1,5 @@
 // Where anything on, above or under the surface of a board appears on a photo of it.
-import { LAST_V, guessedAt, kindOf } from '../core/board.js'
+import { LAST_V, guessedAt, kindOf, snappedAt } from '../core/board.js'
 import { eyeOf } from '../scene/eye.js'
 import { holePlace } from '../vision/tracker.js'
 import { warpOf } from '../vision/warp.js'
@@ -17,8 +17,8 @@ export function makeLens({ H, columns, boardId, rails, width, height, place, war
   // How far a place is from the camera, for drawing far things first.
   const away = (u, v) => P[8] * (u - half) + P[10] * (v - LAST_V / 2) + P[11]
   // How far the plastic reaches beyond the outer rows of holes, rails included.
-  const edge = side => (kindOf(boardId).railGroups ? (rails?.[side]?.near ?? 2.8) + 2 : 1.5)
-  return { at, hole, pitch, away, columns, bend, edge, place: id => holePlace(id, boardId, rails), there: id => !guessedAt(rails, id) }
+  const edge = side => (kindOf(boardId).railGroups && !rails?.[side]?.off ? (rails?.[side]?.near ?? 2.8) + 2 : 1.5)
+  return { at, hole, pitch, away, columns, bend, edge, place: id => holePlace(id, boardId, rails), there: id => !guessedAt(rails, id), gone: id => snappedAt(rails, id) }
 }
 
 // The part of a w x h picture on the column-1 side of the line across column u.

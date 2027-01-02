@@ -4,7 +4,7 @@ import { BOARDS } from './core/board.js'
 import { ENDS, alarmOf } from './core/checkup.js'
 import { lettersOf } from './photo/names.js'
 import { magnify } from './photo/pointer.js'
-import { assumed, fromTo, holeName, holeTag, legName, legTag, lengthOf, mustBeLong, takenBy, together, whyWrong } from './words.js'
+import { assumed, begun, eitherOf, fromTo, holeName, holeTag, insideSays, legName, legTag, lengthOf, mustBeLong, takenBy, together, whyWrong } from './words.js'
 
 const LONG = 21
 const TEST = 'void setup() {\n  pinMode(13, OUTPUT);\n  digitalWrite(13, HIGH);\n}\nvoid loop() {}\n'
@@ -26,7 +26,7 @@ function Sure({ t, found, aimed, onSure }) {
 export function Corners({ t, k, off, board, onBoard, onBack, finger, aimed, onSure }) {
   // Nobody can tell a board of 63 rows from one of 64 without counting, so the far corners go by their place.
   const hole = ['a1', 'j1'][k], line = k === 2 ? 'j' : 'a', far = 1 < k
-  return <><Title title={far ? t('breadboard.corner.last', { line }) : t('breadboard.corner.ask', { hole })}><p>{t(`breadboard.corner.${off ? 'off' : far ? 'far' : 'hint'}`, { hole })}</p></Title>
+  return <><Title title={far ? t('breadboard.corner.last', { line }) : t('breadboard.corner.ask', { hole })}><p>{t(`breadboard.corner.${off === 'grid' ? off : off ? 'off' : far ? 'far' : 'hint'}`, { hole })}</p></Title>
     <div className="actions ask" role="group" aria-label={t('breadboard.corner.rows')}>{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<span className="which">{t('breadboard.corner.rows')}</span>{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t(id === 'full' ? 'breadboard.corner.long' : 'breadboard.corner.size', { rows: b.columns })}</button>)}<button onClick={onBack}>{t('breadboard.back')}</button></div></>
 }
 
@@ -47,7 +47,7 @@ export function Off({ t, onRows, onHoles, onNew, onBack }) {
 
 // The person taps the two holes with these names on the print; that settles rows and letters.
 export function Numbers({ t, number, job, off, missed, finger, aimed, onSure, onOther, onBack }) {
-  const hole = `a${number}`, hint = missed ? 'missed' : off ? 'number.off' : 'number.hint'
+  const hole = `a${number}`, hint = missed ? 'number.missed' : off ? 'number.off' : 'number.hint'
   return <><Title title={t(`breadboard.number.${job}`, { hole })}><p>{t(`breadboard.${hint}`, { hole })}</p></Title><div className="actions ask">{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<button onClick={onOther}>{t('breadboard.number.other')}</button><button onClick={onBack}>{t('breadboard.cancel')}</button></div></>
 }
 
@@ -71,10 +71,16 @@ export function Ask({ t, found, end, at, legsKnown, full, robbed, missed, finger
       <button onClick={onHidden}>{t('breadboard.hidden')}</button>{end === 'long' && <button aria-pressed={!legsKnown} onClick={onUnsure}>{t('breadboard.unsure')}</button>}{full && touch && <button onClick={onDone}>{t('breadboard.done')}</button>}{!full && at > 0 && <button onClick={onBack}>{t('breadboard.back')}</button>}</div></>
 }
 
+// Under X-ray, for any circuit: what is joined to the hole that was touched.
+export function Inside({ t, found, hole, finger, onBack, onNew }) {
+  const { title, hint } = hole ? insideSays(t, found, hole) : { title: t('breadboard.inside.title'), hint: t(`breadboard.inside.${finger ? 'tap' : 'point'}`) }
+  return <><Title title={title}><p>{hint}</p></Title><div className="actions"><button onClick={onBack}>{t('breadboard.back')}</button><button onClick={onNew}>{t('breadboard.again')}</button></div></>
+}
+
 // The reader and the person see one leg in different holes. Both are shown; the person decides.
 export function Doubt({ t, found, doubt: { hole, other }, aimed, onSure, onPick }) {
-  const both = [hole, other].sort((a, b) => found.lens.place(a)[0] - found.lens.place(b)[0]), [a, b] = both.map(h => holeName(t, found, h))
-  return <><Title title={t('breadboard.doubt.title', { a, b })}><p>{t('breadboard.doubt.detail', { hole: holeName(t, found, hole), other: holeName(t, found, other) })}</p></Title><div className="actions ask">{aimed && <Sure t={t} found={found} aimed={aimed} onSure={onSure} />}{both.map(h => <button key={h} onClick={() => onPick(h)}>{holeName(t, found, h)}</button>)}</div></>
+  const both = [hole, other].sort((a, b) => found.lens.place(a)[0] - found.lens.place(b)[0])
+  return <><Title title={eitherOf(t, found, ...both)}><p>{t('breadboard.doubt.detail', { hole: holeName(t, found, hole), other: holeName(t, found, other) })}</p></Title><div className="actions ask">{aimed && <Sure t={t} found={found} aimed={aimed} onSure={onSure} />}{both.map(h => <button key={h} onClick={() => onPick(h)}>{begun(t, holeName(t, found, h))}</button>)}</div></>
 }
 
 // Which legs are done, in the order the current meets them. Any of them can be done again.

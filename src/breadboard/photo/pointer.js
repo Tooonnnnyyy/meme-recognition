@@ -10,28 +10,35 @@ const WAVE = 900, SHOWN = 5.4                          // ms; holes across the m
 
 // The holes that share one piece of metal with this one.
 export const stripOf = (boardId, hole) => { const board = getBoard(boardId), net = clipOf(board, hole); return board.holes.filter(h => h.net === net).map(h => h.id) }
+export const inView = ([x, y], [w, h]) => x >= 0 && y >= 0 && x <= w && y <= h
+// The hole at this place of the photo. Beside the photo there is none, even where the board would go on. looking: by
+// somebody who only looks inside; then there is none either where a rail was snapped off. Who marks a leg may know better.
+export const touched = ({ lens, boardId }, size, at, reach, looking = false) => { const hole = inView(at, size) ? nearestHole(lens, boardId, at, reach)?.id : null; return hole && !(looking && lens.gone(hole)) ? hole : null }
 // The holes that the photo shows, of a board that may reach beyond it.
-export const holesOn = ({ lens, boardId }, [w, h]) => getBoard(boardId).holes.map(x => x.id).filter(lens.there).filter(id => { const [x, y] = lens.hole(id); return x >= 0 && y >= 0 && x <= w && y <= h })
+export const holesOn = ({ lens, boardId }, size) => getBoard(boardId).holes.map(x => x.id).filter(lens.there).filter(id => inView(lens.hole(id), size))
 // Its outline as the two ends of a thick line; a rail is drawn hole by hole instead.
 const endsOf = holes => [holes[0], holes.at(-1)]
 
-// The next hole in a direction of the screen. Over the groove it has to look further.
-export function stepFrom(lens, boardId, hole, [x, y]) {
+// The next hole in a direction of the screen. Over the groove it has to look further. open: whether a hole can be gone to.
+export function stepFrom(lens, boardId, hole, [x, y], open = () => true) {
   const [a, b] = lens.hole(hole), step = lens.pitch(...lens.place(hole))
-  for (let far = 1; far < 5; far += 0.5) { const to = nearestHole(lens, boardId, [a + x * far * step, b + y * far * step], 0.9)?.id; if (to && to !== hole) return to }
+  for (let far = 1; far < 5; far += 0.5) { const to = nearestHole(lens, boardId, [a + x * far * step, b + y * far * step], 0.9)?.id; if (to && to !== hole) return open(to) ? to : hole }
   return hole
 }
 
+// A point of the photo, moved with an arrow key.
+export const moved = (at, way, far, size) => at.map((p, k) => Math.max(1, Math.min(size[k] - 1, p + way[k] * far)))
+
 // Where our own row numbers go: outside the board beside their row; where that is out of
-// the picture, at its edge, still on their row. rowOf: where a side has a number printed.
-// photo: its size; a row that lies outside it gets no number.
+// the window or the photo, at its edge, still on their row. rowOf: where a side has a number
+// printed. photo: its size; a row that lies outside it gets no number.
 export function rulerSpots(lens, { columns, top, bottom, photo = null, rowOf = (_, n) => (n <= columns ? n - 1 : null) }, spot, [w, h]) {
-  const out = [], inside = p => p.x > 16 && p.y > 14 && p.x < w - 16 && p.y < h - 14, taken = u => !photo || [0, LAST_V].some(v => { const [x, y] = lens.at(u, v); return x > 0 && y > 0 && x < photo[0] && y < photo[1] })
+  const out = [], inside = p => p.x > 16 && p.y > 14 && p.x < w - 16 && p.y < h - 14, there = (u, v) => !photo || inView(lens.at(u, v), photo), taken = u => there(u, 0) || there(u, LAST_V)
   for (let n = 10; n <= 60; n += 10) for (const [edge, way] of [[bottom, 1], [top, -1]]) {
     const u = rowOf(way > 0 ? 'bottom' : 'top', n); if (u === null || !taken(u)) continue
     const a = spot(lens.at(u, edge)), b = spot(lens.at(u, edge + way)), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, along = far => ({ x: a.x + (b.x - a.x) / l * far, y: a.y + (b.y - a.y) / l * far })
-    if (inside(along(22))) { out.push({ n, ...along(22), tick: [a, along(9)] }); continue }
-    for (let v = edge; (v - LAST_V / 2) * way > 0; v -= way * 0.2) { const p = spot(lens.at(u, v)); if (inside(p)) { out.push({ n, ...p, tick: null }); break } }
+    if (there(u, edge) && inside(along(22))) { out.push({ n, ...along(22), tick: [a, along(9)] }); continue }
+    for (let v = edge; (v - LAST_V / 2) * way > 0; v -= way * 0.2) { const p = spot(lens.at(u, v)); if (there(u, v) && inside(p)) { out.push({ n, ...p, tick: null }); break } }
   }
   return out
 }
@@ -43,7 +50,7 @@ export function glassHoles(pitch, px, finger) { return !finger && pitch >= px / 
 const meet = ([a, b, w], [p, q, l]) => a < p + l && p < a + w && b < q + 26 && q < b + 26
 
 export class Layer {
-  constructor(canvas, view) { Object.assign(this, { canvas, view, ctx: canvas.getContext('2d'), marks: [], notes: [], hover: null, named: false, nameOf: id => id, dots: [], every: false, ruler: false, found: null, wave: 0 }) }
+  constructor(canvas, view) { Object.assign(this, { canvas, view, ctx: canvas.getContext('2d'), marks: [], notes: [], hover: null, point: null, named: false, nameOf: id => id, dots: [], every: false, ruler: false, inside: false, found: null, wave: 0 }) }
   set(patch) { Object.assign(this, patch); this.draw() }
   resize() { const { css, dpr } = this.view; if (!css) return; this.canvas.width = Math.round(css[0] * dpr); this.canvas.height = Math.round(css[1] * dpr); this.draw() }
   dispose() { this.gone = true; cancelAnimationFrame(this.frame) }
@@ -51,21 +58,21 @@ export class Layer {
   draw(now = performance.now()) {
     const { ctx: c, view, found } = this; if (!view.css || this.gone) return
     // Chrome now and then leaves old rings on a layer that is cleared and then stays empty.
-    const waves = now - this.wave < WAVE + 500; this.canvas.style.visibility = this.dots.length || this.notes.length || (found && (this.every || this.ruler || this.hover || this.marks.length || waves)) ? 'visible' : 'hidden'
+    const waves = now - this.wave < WAVE + 500; this.canvas.style.visibility = this.dots.length || this.point || this.notes.length || (found && (this.every || this.ruler || this.hover || this.marks.length || waves)) ? 'visible' : 'hidden'
     c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); c.clearRect(0, 0, ...view.css); c.lineCap = c.lineJoin = 'round'
-    for (const p of this.dots) this.ring(view.spot(p), 11, AMBER)
+    for (const p of this.point ? [...this.dots, this.point] : this.dots) this.ring(view.spot(p), 11, AMBER)
     this.taken = []; for (const n of this.notes) this.note(n)
     if (!found) return
     const { lens, boardId } = found, at = id => view.spot(lens.hole(id)), size = id => lens.pitch(...lens.place(id)) * view.fit.scale
-    if (this.every) for (const [color, more] of [['rgba(6,16,28,.75)', 1.4], [AMBER, 0]]) { c.fillStyle = color; for (const id of holesOn(found, view.size)) { const p = at(id); c.beginPath(); c.arc(p.x, p.y, Math.max(1.6, size(id) * 0.15) + more, 0, 7); c.fill() } }
+    if (this.every) for (const [color, more] of [['rgba(6,16,28,.75)', 1.4], [AMBER, 0]]) { c.fillStyle = color; for (const id of holesOn(found, view.size)) { const p = at(id); c.beginPath(); c.arc(p.x, p.y, Math.min(Math.max(1.6, size(id) * 0.15) + more, size(id) * (more ? 0.34 : 0.24)), 0, 7); c.fill() } }
     if (waves) { this.ripple(now, at, size); cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(t => this.draw(t)) }
     if (this.ruler && kindOf(boardId).railGroups) this.numbers(lens)
-    if (this.hover) this.strip(stripOf(boardId, this.hover), at, size(this.hover))
+    if (this.hover && !this.inside) this.strip(stripOf(boardId, this.hover), at, size(this.hover))
     const rings = this.marks.map(({ hole, text, tight }) => ({ hole, text, ...at(hole), r: Math.max(7, size(hole) * (tight ? 0.36 : 0.5)) }))
     for (const m of rings) this.ring(m, m.r, AMBER)
     // The next leg often goes into the very next row, so a name must not hide that.
-    for (const m of rings) if (m.text) { const [u, v] = lens.place(m.hole), beside = [-1, 1].map(d => view.spot(lens.at(u + d, v))); this.tag(m.text, m, m.r, [...rings.filter(o => o !== m).map(o => ({ ...o, much: 10 })), ...beside.map(b => ({ ...b, r: m.r * 0.6, much: 4 }))]) }
-    if (this.hover) { const r = Math.max(7, size(this.hover) * 0.5); this.ring(at(this.hover), r, AMBER); if (this.named) this.tag(this.nameOf(this.hover), at(this.hover), r) }
+    for (const m of rings) if (m.text && !(this.inside && m.hole === this.hover)) { const [u, v] = lens.place(m.hole), beside = [-1, 1].map(d => view.spot(lens.at(u + d, v))); this.tag(m.text, m, m.r, [...rings.filter(o => o !== m).map(o => ({ ...o, much: 10 })), ...beside.map(b => ({ ...b, r: m.r * 0.6, much: 4 }))]) }
+    if (this.hover) { const r = Math.max(7, size(this.hover) * 0.5); this.ring(at(this.hover), r, AMBER); const name = this.named && this.nameOf(this.hover); if (name) this.tag(name, at(this.hover), r) }
   }
 
   ripple(now, at, size) {
@@ -104,7 +111,7 @@ export class Layer {
 
   // Our own row numbers, to hold against the printed ones.
   numbers(lens) {
-    const { ctx: c, view, found } = this, { seen: { rails }, columns } = found, out = side => (rails?.[side]?.near ?? 2.8) + 2.1
+    const { ctx: c, view, found } = this, { columns } = found, out = side => lens.edge(side) + 0.1
     c.font = `720 15px ${FACE}`; c.textAlign = 'center'; c.textBaseline = 'middle'
     for (const { n, x, y, tick } of rulerSpots(lens, { columns, top: -out('top'), bottom: LAST_V + out('bottom'), photo: view.size, rowOf: (side, n) => rowAt(found, side, n) }, p => view.spot(p), view.css)) {
       if (tick) { c.lineWidth = 2; c.strokeStyle = AMBER; c.beginPath(); tick.forEach((p, k) => (k ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.stroke() }

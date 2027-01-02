@@ -9,7 +9,7 @@ import { railsBeside } from '../src/breadboard/vision/tracker.js'
 import { findInPhoto, foundBy, renamed } from '../src/breadboard/photo/read.js'
 import { numbered } from '../src/breadboard/photo/job.js'
 import { BOARDS, getBoard } from '../src/breadboard/core/board.js'
-import { fitHomography } from '../src/breadboard/vision/homography.js'
+import { fitHomography, invert } from '../src/breadboard/vision/homography.js'
 import { slideColumns, spotsNear, turnAround } from '../src/breadboard/vision/lattice.js'
 import { bent, drawBoard, view } from './helpers/draw-board.js'
 
@@ -165,6 +165,17 @@ test('a board with two ways to hold it goes by the numbers that stand upright in
     // Held one way the hole at the top left is a; held the other way round it is the one at the other end.
     const [u, v] = angle ? [62 - 11, 11] : [11, 0]; assert.deepEqual(printed(right, hole(u, v)), { row: 'a', number: 10 })
     const shown = right.lens.at(rowAt(right, right.print.side, 10), right.print.side === 'top' ? 0 : 11); assert.ok(off(shown, at(H, u, v)) < 5)
+    // What is printed beside a hole is what it is called, on both sides.
+    for (const row of [7, 12, 27, 42, 57]) for (const side of ['top', 'bottom']) assert.equal(printed(right, hole(row - 1, side === 'top' ? 0 : 11)).number, +both({ row, side }).text, `${side}, row ${row}`)
+  }
+})
+
+test('on a standing board with two ways to hold it a comes first from the left, as the letters do at the near end', () => {
+  for (const angle of [Math.PI / 2, -Math.PI / 2, Math.PI / 2 - 0.15, -Math.PI / 2 - 0.15, Math.PI / 2 + 0.15]) {
+    const tall = { width: 760, height: 1400 }, H = view({ ...tall, boardId: 'full', pitch: 20, angle }), frame = drawBoard({ ...tall, boardId: 'full', H, numbers: both }), found = findInPhoto(() => frame, { sizes: [1400] }), names = readPrint(model, frame, found.lens, found.boardId); assert.ok(names?.twoWay, `turned by ${angle.toFixed(2)}`)
+    const right = asPrinted(found, names, frame), hole = (u, v) => getBoard('full').holes.filter(h => h.kind !== 'rail').find(h => off(right.lens.hole(h.id), at(H, u, v)) < 5).id, ends = [[0, 0], [0, 11], [62, 0], [62, 11]].sort((p, q) => at(H, ...q)[1] - at(H, ...p)[1]).slice(0, 2).sort((p, q) => at(H, ...p)[0] - at(H, ...q)[0])
+    assert.deepEqual(ends.map(p => printed(right, hole(...p)).row), ['a', 'j'], `turned by ${angle.toFixed(2)}`)
+    for (const [row, side] of [[12, 'top'], [12, 'bottom'], [42, 'top'], [42, 'bottom']]) assert.equal(printed(right, hole(row - 1, side === 'top' ? 0 : 11)).number, +both({ row, side }).text, `turned by ${angle.toFixed(2)}, ${side}, row ${row}`)
   }
 })
 
@@ -266,6 +277,20 @@ test('a long board with a 64th row gets that row as well, at the end to which it
   }
 })
 
+// A grid that lies right on this photo, its rails measured as the finder does it.
+const laid = (H, frame, boardId) => { const g = foundBy({ H, columns: BOARDS[boardId].columns, boardId, rails: null, width: frame.width, height: frame.height, warp: null }, true); return foundBy({ ...g.seen, rails: railsBeside(frame, { ...g.seen, ...spotsNear(frame, 10) }) }, true) }
+
+test('rails that step one hole aside in the middle do not make a 64th row in a close-up of one half', () => {
+  const close = { width: 900, height: 620 }, step = { phase: 1.5, jump: 1 }
+  for (const dx of [465, -465]) { const H = view({ ...close, boardId: 'full', pitch: 27, dx }), frame = drawBoard({ ...close, boardId: 'full', H, rails: { top: step, bottom: step } }), found = laid(H, frame, 'full'); assert.ok(found.seen.rails.top.score && found.seen.rails.bottom.score); assert.equal(resized(found, frame, true).columns, 63, `${dx}`) }
+})
+
+test('a 64th row is found with one rail in the photo as well, when there are holes in it', () => {
+  const H = view({ ...size, boardId: 'full64', pitch: 20, dy: -140 }), frame = drawBoard({ ...size, boardId: 'full64', H }), found = ofMore(H, frame, 0); assert.equal(found.seen.rails.top.score, 0); assert.ok(found.seen.rails.bottom.score); assert.equal(resized(found, frame, true).columns, 64)
+  // With a part on that row nobody knows, and a hole too many is worse than one too few.
+  const under = drawBoard({ ...size, boardId: 'full64', H, covered: u => u > 62.5 }); assert.equal(resized(ofMore(H, under, 0), under, true).columns, 63)
+})
+
 test('numbers that were read before the 64th row was found keep their names', () => {
   // Such a board may count from 0: then the row that was missing is called 0.
   const H = view({ ...size, boardId: 'full64', pitch: 20 }), frame = drawBoard({ ...size, boardId: 'full64', H }), more = resized(ofMore(H, frame, 1), frame, true); assert.equal(more.columns, 64)
@@ -290,4 +315,21 @@ test('two looks that agree by their numbers still do when the 64th row is added 
   // A part hides that row, so the second look cannot know of it.
   const H = view({ ...size, boardId: 'full64', pitch: 28, dx: -500 }), frame = drawBoard({ ...size, boardId: 'full64', H, numbers: tall, covered: u => u > 62.5 }), other = grid(slideColumns(H, 7), 'full'), { found } = numbered({ ...ofMore(H, frame, -4), sure: false, others: [other] }, frame)
   assert.equal(found.columns, 64); assert.equal(found.sure, true); assert.ok(beside(found, 'a64', at(H, 63, 11)) < 0.2)
+})
+
+test('where only one half of the strip can be seen, the rail beside it is not taken for the other half', () => {
+  const plate = [90, 95, 110], over = { 'a flat part over j to f': { covered: (u, v) => v < 5.5 && v > -7 && plate }, 'a flat part over e to a': { covered: (u, v) => v > 5.5 && v < 18 && plate }, 'a photo that ends at the groove': { dy: -310 }, 'a photo that ends at the groove and behind the last hole of the rail': { dy: -310, cut: 11 + 3.2 + 1.6 } }
+  for (const [said, set] of Object.entries(over)) for (const near of [2.8, 3.2]) {
+    const H = view({ ...size, boardId: 'full', pitch: 21, ...set }), height = set.cut ? Math.round(at(H, 31, set.cut - 3.2 + near)[1]) : size.height, frame = drawBoard({ ...size, height, boardId: 'full', H, near, covered: set.covered }), { found } = numbered(findInPhoto(() => frame), frame), back = invert(H), here = `${said}, rails ${near} away`; assert.ok(found.sure, here)
+    const truly = id => { const [x, y] = found.lens.hole(id), z = back[6] * x + back[7] * y + back[8]; return (back[3] * x + back[4] * y + back[5]) / z }, seen = ['top', 'bottom'].filter(side => found.seen.rails[side].score); assert.equal(seen.length, 1, `${here}: one rail`)
+    for (const h of getBoard('full').holes) {
+      if (h.kind === 'rail' ? !seen.includes(h.id[0] === 'T' ? 'top' : 'bottom') : h.index % 20) continue
+      const v = truly(h.id), rows = h.kind === 'rail' ? [-near - 1, -near, 11 + near, 12 + near] : [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]; assert.ok(rows.some(r => Math.abs(r - v) < 0.3), `${here}: ${h.id} lies on row ${v.toFixed(2)}`)
+    }
+  }
+})
+
+test('17 rows of one half of a long board with its rail are no small board', () => {
+  const H = view({ width: 640, height: 400, boardId: 'full', pitch: 36, dx: 20, dy: -230 }), frame = drawBoard({ width: 640, height: 400, boardId: 'full', H }), { found } = numbered(findInPhoto(() => frame), frame)
+  assert.notEqual(found.boardId, 'mini'); assert.equal(['top', 'bottom'].filter(side => found.seen.rails[side].score).length, 1)
 })

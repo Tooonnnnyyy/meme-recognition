@@ -16,7 +16,7 @@ function inked(text, a, b) {
 // H maps board (u, v) to pixels. Column 1 is at u = 0, row j at v = 0. rails: what a side has of its
 // own, { near, phase, slant, jump }, or null where the rail is snapped off; lines: the two printed
 // colours, null for one that is not printed; light: what falls on everything; covered: is a part over
-// the place, or which colour it has there.
+// the place, on the board or beside it, or which colour it has there.
 export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near = 2.8, phase, rails = {}, redOutside = { top: false, bottom: true }, lines: [red, blue] = [[214, 44, 50], [40, 92, 205]], light = null, covered = () => false, print = 0, printed = [-1, 6], numbers = null, grain = 0, bend = 0 }) {
   const { columns, railGroups, railStart } = BOARDS[boardId], back = invert(H), sides = {}
   for (const side of ['top', 'bottom']) { const bare = !railGroups || rails[side] === null, own = { near, phase: phase ?? railStart, slant: 0, jump: 0, ...rails[side] }; sides[side] = { ...own, bare, edge: bare ? 1.4 : own.near + 2 + Math.abs(own.slant) / 2 } }
@@ -50,8 +50,8 @@ export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near
         const said = i >= 0 && i < columns && numbers({ row: i + 1, side }); if (!said) continue
         const a = (u - i) * said.read[0] + (v - edge) * said.read[1], b = (u - i) * said.down[0] + (v - edge) * said.down[1]; if (inked(said.text, a, b)) c = [60, 60, 64]
       }
-      const part = covered(u, v); if (part) c = part === true ? [30, 110, 70] : part
     }
+    const part = covered(u, v); if (part) c = part === true ? [30, 110, 70] : part
     data.set(light ? c.map((x, k) => x * light[k]) : c, (y * width + x) * 4)
   }
   return { data, width, height }

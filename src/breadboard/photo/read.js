@@ -1,5 +1,5 @@
 // Reads one photo carefully: where the board is, and whether two looks agree on it.
-import { BOARDS, LAST_V, getBoard } from '../core/board.js'
+import { BOARDS, LAST_V, getBoard, provenBy } from '../core/board.js'
 import { fitHomography } from '../vision/homography.js'
 import { pitchAt, rowsBetween, settle, slideColumns, spotsNear, turnAround } from '../vision/lattice.js'
 import { turnRail } from '../vision/rails.js'
@@ -14,8 +14,8 @@ const CLEAR = 5                                        // the lead an end gives 
 
 function look(frame) {
   const tracker = new BoardTracker(); let seen = null
-  for (let k = 0; k < 3; k++) seen = tracker.update(frame) || seen
-  if (!seen) return null
+  // Where the first search finds nothing, the next one in the same photo would not either.
+  for (let k = 0; k < 3; k++) { seen = tracker.update(frame) || seen; if (!seen) return null }
   const { H, place, columns, boardId, rails, spots, lead } = seen, now = { H, place, columns, boardId, rails, spots, lead, width: frame.width, height: frame.height }
   return looksReal(frame, makeLens(now)) ? now : null
 }
@@ -54,6 +54,27 @@ export function findInPhoto(take, { sizes = SIZES, tell = () => {} } = {}) {
 // Plain data in, so that it can come from a worker.
 export function foundBy(seen, sure) { const lens = makeLens(seen); return { seen, lens, boardId: seen.boardId, columns: seen.columns, print: seen.print || null, sure, cut: frame => cutOut(frame, lens, seen) } }
 
+// The same board once somebody has marked a leg in a rail that nobody could see: then that rail is there.
+export function provenIn(found, holes) { const rails = provenBy(found.seen.rails, holes); return rails === found.seen.rails ? found : { ...found, ...foundBy({ ...found.seen, rails }, found.sure) } }
+
+// Beside the strip no rail was found. Is there any plastic? Some boards had a rail snapped off. Light differs from end to
+// end, so every place is held against the plastic between the holes close by. What parts hide does not look like plastic
+// either, but they never hide all of it. Of what lies outside the photo nobody knows.
+const BARE = 0.3
+export function edged(found, { data, width, height }) {
+  const { lens, columns, seen } = found, lost = ['top', 'bottom'].filter(side => seen.rails?.[side]?.score === 0); if (!lost.length) return found
+  const ink = (u, v) => { const [x, y] = lens.at(u, v).map(Math.round), k = (y * width + x) * 4; return x < 0 || y < 0 || x >= width || y >= height ? null : [data[k], data[k + 1], data[k + 2]] }, sum = c => c[0] + c[1] + c[2] + 1
+  const snapped = side => {
+    const from = d => (side === 'top' ? -d : LAST_V + d); let like = 0, all = 0
+    for (let u = 0.5; u < columns - 1; u++) {
+      const near = [-3, -2, -1, 0, 1, 2, 3].flatMap(s => [-1.5, -0.5, 0.75, 1.1].map(d => ink(Math.max(0.5, Math.min(columns - 1.5, u + s)), from(d)))).filter(Boolean).sort((a, b) => sum(a) - sum(b)), own = near[Math.floor(near.length * 0.7)]; if (near.length < 6) continue
+      for (const d of [2.3, 3.3, 4.3]) { const c = ink(u, from(d)); if (!c) continue; all++; const k = sum(c) / sum(own); if (k > 0.72 && k < 1.45 && Math.hypot(...c.map((x, t) => x / k - own[t])) < 0.16 * Math.max(...own)) like++ }
+    }
+    return all >= columns && like < all * BARE
+  }
+  const gone = lost.filter(snapped); return gone.length ? { ...found, ...foundBy({ ...seen, rails: { ...seen.rails, ...Object.fromEntries(gone.map(side => [side, { ...seen.rails[side], off: true }])) } }, found.sure) } : found
+}
+
 // The same board with its rows counted anew: from the other end if turned, then `by` rows
 // further on. Every hole stays where it is on the photo and only gets another name.
 export function renamed({ seen, sure }, { turned, by }) {
@@ -74,7 +95,7 @@ export function byHand(frame, { a1, j1, jEnd, aEnd }, boardId) {
   // Some long boards have 64 rows and nobody counts them, so the strip itself has to tell.
   const strip = boardId === 'full' && rowsBetween(frame, H, corners), kind = strip && ['full', 'full64'].find(id => BOARDS[id].columns === strip.columns), fine = kind ? settle(frame, strip.H, strip.columns, 31) : settle(frame, H, columns); if (!fine) return plain
   const seen = { columns: fine.columns, boardId: kind || boardId }, place = fitWarp(fine.H, fine.columns, fine.spots), rails = railGroups ? railsBeside(frame, { ...fine, ...seen }, place || undefined) : null, hand = foundBy({ H: fine.H, ...seen, rails, width, height, warp: place?.data ?? null, print }, false)
-  return round4(fine.columns - 1).every((e, k) => { const [x, y] = hand.lens.at(...e), near = ([p, q]) => Math.hypot(x - p, y - q) < 0.6 * hand.lens.pitch(...e); return near(taps[k]) || near(corners[k]) }) ? hand : plain
+  return round4(fine.columns - 1).every((e, k) => { const [x, y] = hand.lens.at(...e), near = ([p, q]) => Math.hypot(x - p, y - q) < 0.6 * hand.lens.pitch(...e); return near(taps[k]) || near(corners[k]) }) ? edged(hand, frame) : plain
 }
 
 // The nearest hole to a tap that is less than half a hole beside it; the tap itself where none can be seen.
@@ -102,14 +123,12 @@ export function nearestHole(lens, boardId, [x, y], reach = 0.75) {
 }
 
 // The part of the photo with something plugged in, as a box: from the cut-out, in
-// which everything that is not bare board is solid.
+// which everything that is not bare board is solid. Rails count as well, but the lines printed
+// beside them leave traces in it, so there it takes twice as much.
 export function busyPart(cut, lens, seen, margin = 2.6) {
-  const { columns, width: w, height: h } = seen, full = [], STEP = 0.25
-  for (let u = 0; u < columns; u++) {
-    let n = 0, all = 0
-    for (let v = 0; v <= LAST_V; v += STEP) for (let s = -0.5; s < 0.5; s += STEP) { const [x, y] = lens.at(u + s, v), a = Math.round(x), b = Math.round(y); if (a < 0 || b < 0 || a >= w || b >= h) continue; all++; if (cut[(b * w + a) * 4 + 3] > 150) n++ }
-    full.push(all ? n / all : 0)
-  }
+  const { columns, width: w, height: h, rails } = seen, STEP = 0.25, parts = [[0, LAST_V], ...(rails?.top?.score ? [[0.6 - lens.edge('top'), -1.5]] : []), ...(rails?.bottom?.score ? [[LAST_V + 1.5, LAST_V + lens.edge('bottom') - 0.6]] : [])]
+  const share = (u, from, to) => { let n = 0, all = 0; for (let v = from; v <= to; v += STEP) for (let s = -0.5; s < 0.5; s += STEP) { const [x, y] = lens.at(u + s, v), a = Math.round(x), b = Math.round(y); if (a < 0 || b < 0 || a >= w || b >= h) continue; all++; if (cut[(b * w + a) * 4 + 3] > 150) n++ } return all ? n / all : 0 }
+  const full = Array.from({ length: columns }, (_, u) => Math.max(...parts.map((p, k) => share(u, ...p) * (k ? 0.5 : 1))))
   const busy = full.map((s, u) => [s, u]).filter(([s, u]) => s > 0.06 && (full[u - 1] > 0.03 || full[u + 1] > 0.03)).map(([, u]) => u), from = busy.length ? busy[0] - margin : 0, to = busy.length ? busy.at(-1) + margin : columns - 1
   const corners = busy.length ? [[from, -3.5], [to, -3.5], [to, LAST_V + 3.5], [from, LAST_V + 3.5]].map(p => lens.at(...p)) : boardOutline(lens, seen), xs = corners.map(p => p[0]), ys = corners.map(p => p[1])
   const x = Math.max(0, Math.min(...xs)), y = Math.max(0, Math.min(...ys)); return { x, y, w: Math.min(w, Math.max(...xs)) - x, h: Math.min(h, Math.max(...ys)) - y }

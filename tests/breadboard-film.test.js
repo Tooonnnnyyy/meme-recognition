@@ -7,6 +7,8 @@ import { FRONT, frontStory } from '../src/breadboard/photo/front.js'
 import { layNames } from '../src/breadboard/photo/label.js'
 import { PhotoView } from '../src/breadboard/photo/view.js'
 import { getBoard } from '../src/breadboard/core/board.js'
+import { verdictOf } from '../src/breadboard/core/checkup.js'
+import { storyFor } from '../src/breadboard/photo/story.js'
 
 const front = JSON.parse(readFileSync(new URL('../src/breadboard/photo/front/front.json', import.meta.url))), lens = makeLens(front)
 const inside = (p, [x, y]) => { let s = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) s = !s; return s }
@@ -64,6 +66,11 @@ test('zooming keeps the point under the finger, and never loses the picture', ()
   assert.ok(zoomPicture(near, size, room, 1000, [0, 0]).scale <= 6)
 })
 
+test('a photo smaller than the window stands in its middle and cannot be pushed out of sight', () => {
+  const size = [1440, 1080], room = [1440, 593], start = fitPicture(size, { x: 200, y: 100, w: 900, h: 400 }, ...room), far = zoomPicture(start, size, room, 0.01, [700, 20], [30, -200]); assert.ok(Math.abs(far.scale - 593 / 1080) < 1e-9)
+  assert.ok(Math.abs(far.y) < 1e-9, `all of its height is in view: ${far.y}`); assert.ok(Math.abs(far.x - (1440 - 1440 * far.scale) / 2) < 1e-9, `as much margin left as right: ${far.x}`)
+})
+
 test('a press ends the glide at once and says how far the photo under it still had to go', () => {
   globalThis.requestAnimationFrame ??= () => 0
   const size = [1600, 1200], all = { x: 0, y: 0, w: 1600, h: 1200 }, part = { x: 200, y: 300, w: 400, h: 300 }, v = new PhotoView({ getContext: () => null }, { lens: null, size, keep: all, whole: true }); v.css = [800, 600]; v.fit = fitPicture(size, all, 800, 600, true)
@@ -104,6 +111,43 @@ test('the current that keeps running passes below the names, not over them', () 
     v.draw(now); calls.length = 0; v.draw(now + 16); assert.ok(calls.includes('drawImage') && calls.includes('fillText') && calls.includes('arc'), 'the finished picture, beads and a name')
     assert.ok(calls.indexOf('fillText') > calls.lastIndexOf('arc'), 'names last')
   } finally { [globalThis.document, globalThis.requestAnimationFrame] = before }
+})
+
+test('whoever only looks inside sees the metal under one hole glow: below the parts, and without any current', () => {
+  const calls = [], tools = { measureText: text => ({ width: text.length * 10 }), createRadialGradient: () => ({ addColorStop() {} }), getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }
+  const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : (...a) => { calls.push(k === 'drawImage' ? a[0].name || 'film' : k); return tools[k]?.(...a) }), set: (o, k, v) => { o[k] = v; return true } }), canvas = name => ({ name, width: 0, height: 0, getContext: () => ctx })
+  const before = [globalThis.document, globalThis.requestAnimationFrame]; let asked = 0; globalThis.document = { createElement: () => canvas(), hidden: false }; globalThis.requestAnimationFrame = () => { asked++; return 0 }
+  try {
+    const v = new PhotoView(canvas('screen'), { lens, boardId: front.boardId, size: front.size, keep: FRONT.keep }), now = performance.now(), drawn = () => { calls.length = 0; v.draw(now); return calls.filter(c => ['photo', 'film', 'parts', 'fill'].includes(c)) }
+    v.resize(700, 500, 1); v.setPicture(canvas('photo'), canvas('parts')); v.touch('f27'); assert.deepEqual(drawn(), ['photo'], 'nothing glows in a plain photo')
+    v.play(now - 60000); assert.deepEqual(drawn(), ['photo', 'film', 'fill', 'parts']); asked = 0; v.touch('j27'); assert.equal(asked, 0, 'another hole of the same strip changes nothing'); v.touch('e27'); assert.ok(asked > 0); v.touch(null); assert.deepEqual(drawn(), ['photo', 'film', 'parts'])
+  } finally { [globalThis.document, globalThis.requestAnimationFrame] = before }
+})
+
+// What a canvas is told, with the state it has at that moment.
+function recorder(log) {
+  const stack = [], own = {}; let now = { clipped: false, dash: [] }, path = []
+  const tools = { save: () => stack.push([{ ...now }, { ...own }]), restore: () => { const [then, was] = stack.pop(); now = then; for (const k of Object.keys(own)) delete own[k]; Object.assign(own, was) }, beginPath: () => { path = [] }, clip: () => { now = { ...now, clipped: true } }, setLineDash: d => { now = { ...now, dash: d } }, measureText: text => ({ width: text.length * 10 }), createRadialGradient: () => ({ addColorStop() {} }), getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }
+  return new Proxy(own, { get: (o, k) => (k in o ? o[k] : (...a) => { if (['moveTo', 'lineTo', 'arc', 'rect', 'roundRect'].includes(k)) path.push(k); if (['fill', 'stroke', 'fillText'].includes(k)) log.push({ what: k, lines: path.includes('lineTo'), rings: path.includes('arc'), color: k === 'stroke' ? o.strokeStyle : o.fillStyle, text: a[0], ...now }); return tools[k]?.(...a) }), set: (o, k, v) => { o[k] = v; return true } })
+}
+function drawnBy(story, lens, boardId, size) {
+  const log = [], ctx = recorder(log), screen = { width: 0, height: 0, getContext: () => ctx }, sheet = () => ({ width: 0, height: 0, getContext: () => recorder([]) }), before = [globalThis.document, globalThis.requestAnimationFrame]; globalThis.document = { createElement: sheet, hidden: false }; globalThis.requestAnimationFrame = () => 1
+  try { const v = new PhotoView(screen, { lens, boardId, size, keep: { x: 0, y: 0, w: size[0], h: size[1] } }), now = performance.now(); v.resize(700, 500, 1); v.setPicture(sheet(), sheet()); v.setStory(story); v.play(now - 60000); log.length = 0; v.still = null; v.calm = true; v.draw(now); return log } finally { [globalThis.document, globalThis.requestAnimationFrame] = before }
+}
+const railed = makeLens({ H: [30, 0, 60, 0, 30, 130, 0, 0, 1], columns: 30, boardId: 'half', rails: null, width: 600, height: 600 }), other = verdictOf({ signal: 'B-3', 'resistor-1': 'B+3', 'resistor-2': 'a10', long: 'b10', short: 'b11', ground: 'a11' })
+
+test('nothing of the board is drawn where the photo ends, only rings and names may reach over its edge', () => {
+  assert.equal(other.reason, 'other-rail'); const log = drawnBy(storyFor(railed, 'half', other), railed, 'half', [600, 600]), lines = log.filter(l => l.what !== 'fillText' && l.lines); assert.ok(lines.length > 4); assert.deepEqual(lines.filter(l => !l.clipped), [])
+})
+
+test('red means wrong and green right, but never on a rail, where they are printed', () => {
+  const GREEN = '#58d08a', loud = c => /^#ff[59]|^rgba\(255,90,77|^#58d08a|^#6fe0a0/.test(c), rail = drawnBy(storyFor(railed, 'half', other), railed, 'half', [600, 600]), row = drawnBy(storyFor(railed, 'half', verdictOf({ signal: 'a5', 'resistor-1': 'c5', 'resistor-2': 'c9', long: 'd10', short: 'd11', ground: 'a11' })), railed, 'half', [600, 600])
+  const metal = log => log.filter(l => l.lines && loud(l.color)), words = log => log.filter(l => l.what === 'fillText' && loud(l.color)); assert.ok(metal(row).length && words(row).length, 'on a row they do'); assert.deepEqual(metal(rail), []); assert.deepEqual(words(rail), []); assert.ok(rail.some(l => l.rings && l.color === GREEN), 'the ring still says where the leg belongs')
+})
+
+test('a stretch that is a guess is dashed', () => {
+  const ok = verdictOf({ signal: 'a5', 'resistor-1': 'c5', 'resistor-2': 'c10', long: 'd10', short: 'd11', ground: 'a11' }), amber = log => log.filter(l => l.what === 'stroke' && l.lines && l.color === 'rgb(255,194,61)'), dashes = lineOf => amber(drawnBy(storyFor(railed, 'half', ok, { lineOf }), railed, 'half', [600, 600])).filter(l => l.dash.length).length
+  assert.equal(dashes(() => null), 4); assert.equal(dashes(() => [[100, 100], [140, 130], [180, 140]]), 0)
 })
 
 test('the X-ray shows no metal where the photo shows no rail', () => {

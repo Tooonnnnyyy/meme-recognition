@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { apart, busyPart, byHand, findInPhoto, foundBy, nearestHole, renamed } from '../src/breadboard/photo/read.js'
 import { renumber } from '../src/breadboard/photo/rows.js'
+import { BoardTracker } from '../src/breadboard/vision/tracker.js'
 import { printed } from '../src/breadboard/photo/names.js'
 import { drawBoard, view } from './helpers/draw-board.js'
 
@@ -34,6 +35,11 @@ const grid = (pitch, hole = 0.25) => size => { const k = size / 960, width = siz
 const noise = size => { const width = size, height = Math.round(size * 0.6), data = new Uint8ClampedArray(width * height * 4).fill(255); let s = 7; for (let i = 0; i < data.length; i++) { if (i % 4 === 3) continue; s = (Math.imul(s, 1103515245) + 12345) >>> 0; data[i] = s >>> 24 } return { data, width, height } }
 
 test('holes without a groove between them are no breadboard', () => { for (const pitch of [24, 31]) assert.equal(findInPhoto(grid(pitch), { sizes: [1280, 960] }), null, `pitch ${pitch}`) })
+
+test('a photo in which nothing is found is searched once at each size and not again', () => {
+  const own = BoardTracker.prototype.search; let n = 0; BoardTracker.prototype.search = function (frame) { n++; return own.call(this, frame) }
+  try { assert.equal(findInPhoto(size => ({ width: size, height: size >> 1, data: new Uint8ClampedArray(size * (size >> 1) * 4).fill(90) }), { sizes: [640, 480] }), null); assert.equal(n, 2) } finally { BoardTracker.prototype.search = own }
+})
 
 test('a handful of holes that happen to fit is no breadboard', () => assert.equal(findInPhoto(noise, { sizes: [960, 768] }), null))
 
@@ -73,6 +79,17 @@ test('two taps on the holes printed a10 and a20 put the names right', () => {
   assert.equal(renumber(found, 'a10', 'a20').lens.hole('c10')[0], found.lens.hole('c10')[0]); assert.equal(renumber(found, 'a10', 'a17'), null)
   // Print that runs along a lying board has its a on the other side.
   for (const [ten, twenty] of [['j10', 'j20'], ['a21', 'a11']]) { const lying = renumber(found, ten, twenty); assert.deepEqual(called(found, ten, lying), { row: 'a', number: 10 }); assert.deepEqual(called(found, twenty, lying), { row: 'a', number: 20 }) }
+})
+
+test('a hole that is printed a10 lies in an outer line of the grid, or it is the grid that is wrong and not the number', () => {
+  const found = findInPhoto(shot({ pitch: 24, tilt: 0.3, angle: 0.15 }), { sizes: [960] }); for (const [ten, twenty] of [['e10', 'e20'], ['g21', 'g11'], ['b10', 'b20'], ['B-10', 'B-20'], ['a10', 'e20']]) assert.equal(renumber(found, ten, twenty), null, `${ten} and ${twenty}`)
+  // Somebody names two holes of an inner line, and a finger may slip by one line on the second hole.
+  assert.ok(renumber(found, 'e10', 'e20', [10, 20], null, 'e')); assert.ok(renumber(found, 'e10', 'e20', [10, 20], null, 'f')); assert.ok(renumber(found, 'a10', 'b20'))
+})
+
+test('the first view also holds what is plugged into the rails, and does not grow where a rail is empty', () => {
+  const at = spots => { const take = shot({ pitch: 24 }, (u, v) => spots.some(([a, b]) => Math.hypot(u - a, v - b) < 1.3)), found = findInPhoto(take, { sizes: [960] }), box = busyPart(found.cut(take(960)), found.lens, found.seen); return { box, has: (u, v) => { const [x, y] = found.lens.at(u, v); return x > box.x && y > box.y && x < box.x + box.w && y < box.y + box.h }, edge: u => found.lens.at(u, 5)[0] } }
+  const plain = at([[8, 8]]), rail = at([[8, 8], [22, 13.8]]); assert.ok(plain.has(8, 8) && !plain.has(22, 13.8)); assert.ok(rail.has(8, 8) && rail.has(22, 13.8), 'the leg in the rail'); assert.ok(rail.box.x + rail.box.w < rail.edge(28))
 })
 
 const corner = H => (u, v) => { const z = H[6] * u + H[7] * v + H[8]; return [(H[0] * u + H[1] * v + H[2]) / z, (H[3] * u + H[4] * v + H[5]) / z] }, grey = { width: 960, height: 540, data: new Uint8ClampedArray(960 * 540 * 4).fill(200) }

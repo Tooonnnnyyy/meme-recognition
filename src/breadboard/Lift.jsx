@@ -2,30 +2,17 @@ import React, { useEffect, useRef, useState } from 'react'
 import { provenBy } from './core/board.js'
 import { fontReady, pinTags } from './StageView.jsx'
 import { printed } from './photo/names.js'
-import { tintAlong, tintOfLamp } from './photo/tint.js'
+import { tintsOf } from './photo/tint.js'
 import { Lifted } from './scene/lift.js'
 
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches, SOFT = 220, SEEN = 1300       // ms; the first as in the styles
 
-// The parts in the colours they have in the photo.
-function tintsOf(frame, { lineOf, lamp } = {}, parts, pitch) {
-  const out = {}, wires = new Map(parts.filter(p => p.type === 'wire').map(p => { const hole = p.ends.find(e => !e.startsWith('pin:')); return [p, lineOf?.(p, hole, p.ends.find(e => e !== hole))] }))
-  for (const p of parts) {
-    if (p.type === 'led') { out[p.id] = lamp && tintOfLamp(frame, lamp); continue }
-    const hole = p.ends.find(e => !e.startsWith('pin:')), line = lineOf?.(p, hole, p.ends.find(e => e !== hole)); if (!line) continue
-    // Where two wires lie on each other, only one of them is seen.
-    const third = Math.floor(line.length / 3), shared = q => [...wires].some(([o, l]) => o !== p && l?.some(r => Math.hypot(r[0] - q[0], r[1] - q[1]) < pitch * 0.6))
-    out[p.id] = p.type === 'wire' ? [6, 3, 0].map(n => tintAlong(frame, line, pitch * n, shared)).find(Boolean) || tintAlong(frame, line, pitch * 3) : tintAlong(frame, line.slice(third, line.length - third))
-  }
-  return out
-}
-
 // The answer as a thing: the photo stands up, and can be turned. `photo` shows it flat;
-// up: false sends it back there. holes: what the answer is about. ends, legs: [place, name],
+// up: false sends it back there. holes: what the answer is about. touched: a hole that was pointed at on the photo. ends, legs: [place, name],
 // of the two wires that leave the picture and of a lamp that has to be turned round.
-export default function Lift({ photo, frameOf, found, parts, view, fix, holes, ways, ends, legs, nameOf, up, label, onTold, onGone, onFailed }) {
+export default function Lift({ photo, frameOf, found, flat, parts, touched = null, view, fix, holes, ways, ends, legs, nameOf, up, label, onTold, onTouch, onGone, onFailed }) {
   const canvas = useRef(null), tags = useRef(null), stage = useRef(null), call = useRef({}), [ready, setReady] = useState(false), [gone, setGone] = useState(false), first = useRef(parts)
-  call.current = { nameOf, fix, ends, legs, onTold, onGone, onFailed }
+  call.current = { nameOf, fix, ends, legs, onTold, onTouch, onGone, onFailed }
 
   useEffect(() => {
     let over = false, made = null, watch = null
@@ -34,7 +21,7 @@ export default function Lift({ photo, frameOf, found, parts, view, fix, holes, w
       const called = id => { const p = printed(found, id); return p?.row ? p : null }, box = canvas.current.parentElement
       const size = () => { const r = box.getBoundingClientRect(); if (r.width) made.resize(r.width, r.height) }
       const onFrame = s => { const { nameOf, fix, ends, legs } = call.current; pinTags(nameOf, s, tags.current, s.flight ? null : fix); pinMore(s, tags.current, ends, legs) }
-      try { made = stage.current = canvas.current.stage = new Lifted(canvas.current, { found, called, rails: provenBy(found.seen.rails, parts.flatMap(p => p.ends)), picture: photo.current.negative(), calm: calm(), onFrame }) } catch { call.current.onFailed(); return }
+      try { made = stage.current = canvas.current.stage = new Lifted(canvas.current, { found, called, rails: provenBy(found.seen.rails, [touched, ...parts.flatMap(p => p.ends)]), picture: photo.current.negative(), flat, calm: calm(), onFrame, onTouch: flat && (hole => call.current.onTouch?.(hole)) }) } catch { call.current.onFailed(); return }
       watch = new ResizeObserver(size); watch.observe(box); size(); made.lie(photo.current.glide?.to ?? photo.current.fit); setReady(true)
     })
     return () => { over = true; watch?.disconnect(); made?.dispose(); stage.current = null }

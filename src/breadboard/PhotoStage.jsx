@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Layer, glassHoles, magnify, stepFrom } from './photo/pointer.js'
+import { Layer, glassHoles, inView, magnify, moved, stepFrom, touched } from './photo/pointer.js'
 import { nearestHole } from './photo/read.js'
 import { PhotoView } from './photo/view.js'
 
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const STEP = 8                                         // pixels: how far an arrow key moves a point, with Shift only one
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }, GLASS = 200, NONE = [], same = id => id
 const LINGER = 1150, GLIDE = 660                       // ms: the board is seen whole first, then the photo moves in
 const HOLD = 230, SLIP = 9                             // ms, pixels: a finger that stays wants the magnifier, one that moves off wants to move the photo
@@ -11,6 +12,7 @@ const TWICE = 500, NEAR = 8                            // ms, pixels: a second p
 const AWAY = 12                                        // pixels: a mouse that moved on so far wants the magnifier again
 const REACH = { mouse: 0.75, touch: 1 }                // holes
 const OWN = 'a, button, .lifted'                       // what lies on the photo and looks after itself
+const sizeOf = ({ picture }) => [picture.width, picture.height]
 
 // The middle of the magnifier: above a finger, to the right of a mouse, always inside the photo.
 function glassAt(x, y, finger, [w, h]) {
@@ -26,15 +28,17 @@ function glassAt(x, y, finger, [w, h]) {
 // onMiss: where it pointed there is no hole. Nothing is marked while the photo moves by itself.
 // marks: [{ end, hole, text }]. every: a dot in every hole, to see whether they fit.
 // keep: the part of the photo to show; linger: the first time, show all of it for a moment.
+// inside: under X-ray without an answer: the metal under the hole that is pointed at, or aimed at, glows.
 // turn: changes with every question; the photo then goes back to `keep`, unless stay.
-export function PhotoStage({ shot, found, cut, keep, linger = false, children, marks = NONE, dots = NONE, notes = NONE, every = false, ruler = false, aim, aimed = null, turn = 0, stay = false, nameOf = same, label, story, hold = null, onHole, onPoint, onAim, onMiss, onThere, onSettled }) {
+export function PhotoStage({ shot, found, cut, keep, linger = false, children, marks = NONE, dots = NONE, notes = NONE, every = false, ruler = false, inside = false, aim, aimed = null, turn = 0, stay = false, nameOf = same, label, story, hold = null, onHole, onPoint, onAim, onMiss, onThere, onSettled }) {
   const box = useRef(null), canvas = useRef(null), over = useRef(null), glass = useRef(null), name = useRef(null), view = useRef(null), layer = useRef(null), now = useRef({}), came = useRef(false), mouse = useRef(null), spent = useRef(null), [spoken, setSpoken] = useState('')
-  now.current = { shot, found, aim, aimed, nameOf, onHole, onPoint, onAim, onMiss, onThere, onSettled }
+  now.current = { shot, found, inside, aim, aimed, nameOf, onHole, onPoint, onAim, onMiss, onThere, onSettled }
 
   useEffect(() => {
     const { width, height } = shot.picture, v = view.current = new PhotoView(canvas.current, { lens: null, size: [width, height], keep: { x: 0, y: 0, w: width, h: height }, whole: true, calm: calm(), onSettled: s => now.current.onSettled?.(s), onFit: () => { l.draw(); if (mouse.current && v.glide && now.current.aim && !rests(mouse.current)) show(...mouse.current) } }), l = layer.current = new Layer(over.current, v)
     v.setPicture(shot.picture, null, shot.big); if (hold) hold.current = v
-    const size = new ResizeObserver(() => { const r = box.current?.getBoundingClientRect(); if (r?.width) { v.resize(r.width, r.height); l.resize() } }), wake = () => v.kick()
+    // Behind another page it has no size, and then nothing is drawn.
+    const size = new ResizeObserver(() => { const r = box.current?.getBoundingClientRect(); v.watch(Boolean(r?.width)); if (r?.width) { v.resize(r.width, r.height); l.resize() } }), wake = () => v.kick()
     size.observe(box.current); document.addEventListener('visibilitychange', wake); document.fonts?.ready.then(() => l.draw())
     return () => { size.disconnect(); document.removeEventListener('visibilitychange', wake); v.dispose(); l.dispose() }
   }, [shot])
@@ -45,23 +49,25 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
     const move = () => { came.current = true; view.current.approach(keep) }, late = calm() || came.current || !linger ? 0 : LINGER, go = late ? setTimeout(move, late) : move(), done = setTimeout(() => now.current.onThere?.(), late + (calm() ? 0 : GLIDE)); return () => { clearTimeout(go); clearTimeout(done) }
   }, [keep])
   useEffect(() => { if (!stay) view.current.home() }, [turn])
-  useEffect(() => { layer.current.set({ marks, dots, notes, every, ruler, nameOf }) }, [marks, dots, notes, every, ruler, nameOf])
-  useEffect(() => { const v = view.current; if (!story) { v.rest(); v.setStory(null); return } const on = v.began !== null; v.setStory(story); if (!on) v.play() }, [story])
+  useEffect(() => { layer.current.set({ marks, dots, notes, every, ruler, inside, nameOf }) }, [marks, dots, notes, every, ruler, inside, nameOf])
+  useEffect(() => { const v = view.current; v.setStory(story || null); if (!story && !inside) v.rest(); else if (v.began === null) v.play() }, [story, inside])
   useEffect(() => { if (!aimed) hide() }, [aim, aimed])
+  useEffect(() => { glow(layer.current.hover) }, [inside, aimed])
 
   // After a click the mouse often stays where it is, and the next leg is close by: the magnifier would cover it.
   const rests = ([x, y]) => Boolean(spent.current) && Math.hypot(x - spent.current.p[0], y - spent.current.p[1]) < AWAY
-  const hide = () => { glass.current.classList.remove('on'); name.current.textContent = ''; layer.current?.set({ hover: null }) }
+  const glow = hole => { const { inside, aimed } = now.current; view.current.touch((inside && (hole || aimed?.hole)) || null) }
+  const hide = () => { glass.current.classList.remove('on'); name.current.textContent = ''; layer.current?.set({ hover: null, point: null }); glow(null) }
   // Shows what is under the finger, enlarged, beside or above it.
   const show = (x, y, touch) => {
-    const { found, aim, shot, nameOf } = now.current, v = view.current, at = v.back([x, y]), hole = aim === 'hole' ? nearestHole(found.lens, found.boardId, at, touch === true ? REACH.touch : REACH.mouse)?.id : null
-    if (!aim || (aim === 'hole' && !hole)) { hide(); return null }
-    const holes = glassHoles(hole ? found.lens.pitch(...found.lens.place(hole)) * v.fit.scale : 0, GLASS, touch === true); name.current.textContent = hole ? nameOf(hole) : ''
+    const { found, inside, aim, shot, nameOf } = now.current, v = view.current, at = v.back([x, y]), hole = aim === 'hole' ? touched(found, sizeOf(shot), at, touch === true ? REACH.touch : REACH.mouse, inside) : null
+    if (!aim || !inView(at, sizeOf(shot)) || (aim === 'hole' && !hole)) { hide(); return null }
+    const holes = inside ? null : glassHoles(hole ? found.lens.pitch(...found.lens.place(hole)) * v.fit.scale : 0, GLASS, touch === true); name.current.textContent = hole ? nameOf(hole) : ''
     if (holes) {
-      magnify(glass.current.querySelector('canvas'), { big: shot.big, ratio: shot.big.width / shot.picture.width, found, middle: touch === 'keys' ? found.lens.hole(hole) : at, hole, holes })
+      magnify(glass.current.querySelector('canvas'), { big: shot.big, ratio: shot.big.width / shot.picture.width, found, middle: touch === 'keys' && hole ? found.lens.hole(hole) : at, hole, holes })
       const [gx, gy] = glassAt(x, y, touch === true, v.css); glass.current.style.transform = `translate(${Math.round(gx - GLASS / 2)}px, ${Math.round(gy - GLASS / 2)}px)`
     }
-    glass.current.classList.toggle('on', Boolean(holes)); layer.current.set({ hover: hole, named: !holes }); return { hole, at }
+    glass.current.classList.toggle('on', Boolean(holes)); layer.current.set({ hover: hole, named: !holes, point: touch === 'keys' && !hole ? at : null }); glow(hole); return { hole, at }
   }
 
   useEffect(() => {
@@ -103,19 +109,24 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
     return () => { clearTimeout(timer); for (const [type, fn] of Object.entries(list)) el.removeEventListener(type, fn); el.removeEventListener('wheel', wheel) }
   }, [])
 
-  // From hole to hole with the arrow keys, as they lie on the screen; + and - zoom.
+  // With the arrow keys: from hole to hole as they lie on the screen, or a point step by step; + and - zoom.
   const keys = e => {
-    const { found, aim, nameOf, onHole } = now.current, l = layer.current; if (aim !== 'hole') return
+    const { shot, found, inside, aim, nameOf, onHole, onPoint } = now.current, l = layer.current; if (!aim) return
+    const v = view.current, [w, h] = v.css, by = { '+': 1.3, '=': 1.3, '-': 1 / 1.3 }[e.key], way = ARROWS[e.key], on = p => { const s = v.spot(p); return [s.x, s.y] }, spot = id => on(found.lens.hole(id))
+    const keepIn = ([x, y]) => { if (x < 30 || y < 30 || w - 30 < x || h - 30 < y) v.zoom(1, [x, y], [w / 2 - x, h / 2 - y]) }
+    if (aim === 'point') {
+      if (e.key === 'Enter' && l.point) { e.preventDefault(); onPoint(l.point); return }
+      if (!way && !by) return; e.preventDefault(); const at = l.point || v.back([w / 2, h / 2])
+      const to = way ? moved(at, way, (e.shiftKey ? 1 : STEP) / v.fit.scale, sizeOf(shot)) : at; if (by) v.zoom(by, on(at)); keepIn(on(to)); show(...on(to), 'keys'); return
+    }
     if (e.key === 'Enter' && l.hover) { e.preventDefault(); onHole(l.hover); return }
-    const v = view.current, [w, h] = v.css, by = { '+': 1.3, '=': 1.3, '-': 1 / 1.3 }[e.key], spot = id => { const p = v.spot(found.lens.hole(id)); return [p.x, p.y] }
     if (by) { v.zoom(by, l.hover ? spot(l.hover) : [w / 2, h / 2]); if (l.hover) show(...spot(l.hover), 'keys'); return }
-    const way = ARROWS[e.key]; if (!way) return; e.preventDefault()
-    const { lens, boardId } = found, to = l.hover ? stepFrom(lens, boardId, l.hover, way) : nearestHole(lens, boardId, v.back([v.css[0] / 2, v.css[1] / 2]), 40)?.id; if (!to) return
-    const [x, y] = spot(to); if (x < 30 || y < 30 || w - 30 < x || h - 30 < y) v.zoom(1, [x, y], [w / 2 - x, h / 2 - y])
-    show(...spot(to), 'keys'); setSpoken(nameOf(to))
+    if (!way) return; e.preventDefault()
+    const { lens, boardId } = found, open = id => touched(found, sizeOf(shot), lens.hole(id), 0.5, inside) === id, to = l.hover ? stepFrom(lens, boardId, l.hover, way, open) : nearestHole(lens, boardId, v.back([v.css[0] / 2, v.css[1] / 2]), 40)?.id; if (!to) return
+    keepIn(spot(to)); show(...spot(to), 'keys'); setSpoken(nameOf(to))
   }
 
-  return <div className={`photo ${aim ? 'aim' : ''}`} ref={box} tabIndex={aim === 'hole' ? 0 : -1} role="application" aria-label={label} onKeyDown={keys}>
+  return <div className={`photo ${aim ? 'aim' : ''}`} ref={box} tabIndex={aim ? 0 : -1} role="application" aria-label={label} onKeyDown={keys}>
     <canvas ref={canvas} aria-hidden="true" /><canvas ref={over} aria-hidden="true" />
     <div className="glass" ref={glass} aria-hidden="true"><canvas /><b ref={name} /></div>
     <output className="only-read">{spoken}</output>

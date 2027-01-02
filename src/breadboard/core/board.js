@@ -47,7 +47,9 @@ export const RAILS = {
 // not: so nothing is drawn of it until somebody finds a leg in it. rails: what was seen of them, top and bottom.
 const SIDES = { T: 'top', B: 'bottom' }
 export const guessedAt = (rails, id) => rails?.[SIDES[id[0]]]?.score === 0
-export const provenBy = (rails, holes) => holes.reduce((now, id) => (id && guessedAt(now, id) ? { ...now, [SIDES[id[0]]]: { ...now[SIDES[id[0]]], score: 1 } } : now), rails)
+// Or there is no plastic in its place at all: it was snapped off.
+export const snappedAt = (rails, id) => Boolean(rails?.[SIDES[id[0]]]?.off)
+export const provenBy = (rails, holes) => holes.reduce((now, id) => (id && guessedAt(now, id) ? { ...now, [SIDES[id[0]]]: { ...now[SIDES[id[0]]], score: 1, off: false } } : now), rails)
 
 export function railColumns(board) {
   const out = []

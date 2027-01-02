@@ -88,6 +88,11 @@ test('a wire stays where the photo shows it, above the board, and comes down to 
   }
 })
 
+test('a wire that leaves the board, comes back over it and leaves it again goes down only after the last time', () => {
+  const way = [P3(12, 0, 2), P3(17.5, 1.5, 3), P3(18, 1.5, 6), P3(13, 2, 8), P3(10, 1, 11.5), P3(8, -3.35, 17), P3(6, -3.35, 22)]
+  for (const [tilt, turn] of VIEWS) { const { P, line, at } = wired(tilt, turn, way), { points, edge } = hang(P, line, way[0], at); assert.ok(edge > 45, `${tilt} ${turn}: ${edge}`); for (const p of points) assert.ok(p.y >= 0 || !BOX.containsPoint(p), `${tilt} ${turn}: through the board at ${p.toArray().map(v => v.toFixed(1))}`) }
+})
+
 test('a wire that is lost on the board ends in the air, not on the board', () => {
   const { P, line, at } = wired(0.5, 0.2, [P3(-8, 0, 2), P3(-2, 0, 0), P3(4, 0, -2)]), { points, edge } = hang(P, line, P3(-8, 0, 2), at); assert.equal(edge, -1); assert.ok(points.at(-1).y > 3, points.at(-1).y.toFixed(2))
 })

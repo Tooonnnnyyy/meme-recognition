@@ -8,7 +8,7 @@ const Q = 12                                // samples from one hole to the next
 // Neighbours to compare with: some close by, some beyond the widest part.
 const STRIP = [-15, -11, -8, -5, -3, -2, -1, 1, 2, 3, 5, 8, 11, 15], RAIL = [-24, -18, -12, -6, 6, 12, 18, 24]
 const ROWS = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]
-const FADE = 3                              // holes
+const FADE = 2                              // holes
 const bright = (r, g, b) => r * 0.3 + g * 0.59 + b * 0.11
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 
@@ -139,7 +139,8 @@ function sweep(calm, W, H) {
 }
 
 // RGBA of the photo in which the board is clear and the parts on it are solid. The table
-// beside it steps back; what reaches over the edge fades into that within a few holes.
+// beside it steps back; what reaches over the edge fades into that within a few holes, as far
+// as it still looks like what is on the edge there.
 export function cutOut(frame, lens, seen, beside = 0.5) {
   const { calm, W, Hh, u0, v0 } = difference(frame, lens, seen), { data, width: w, height: h } = frame, out = new Uint8ClampedArray(data), back = invert(seen.H), bend = lens.bend, hold = (x, most) => Math.max(0, Math.min(most, x))
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -148,7 +149,9 @@ export function cutOut(frame, lens, seen, beside = 0.5) {
     if (a > u0 - FADE && b > v0 - FADE && a < u0 + W / Q + FADE && b < v0 + Hh / Q + FADE) {
       const [p, r] = bend(a, b), I = (2 * a - p - u0) * Q - 0.5, J = (2 * b - r - v0) * Q - 0.5, i = hold(I, W - 1.001), j = hold(J, Hh - 1.001), m = Math.floor(i), n = Math.floor(j), fx = i - m, fy = j - n, k = n * W + m   // the bend is small: its opposite undoes it
       const part = (calm[k] * (1 - fx) + calm[k + 1] * fx) * (1 - fy) + (calm[k + W] * (1 - fx) + calm[k + W + 1] * fx) * fy, off = Math.hypot(I - i, J - j) / Q
-      alpha = off > 0 ? beside + (1 - beside) * smooth(0.5, 1, part) * (1 - smooth(0, FADE, off)) : part
+      alpha = off > 0 ? beside : part
+      const over = off > 0 ? smooth(0.5, 1, part) * (1 - smooth(0, FADE, off)) : 0
+      if (over) { const [X, Y] = lens.at(u0 + (i + 0.5) / Q, v0 + (j + 0.5) / Q).map((p, k) => hold(Math.floor(p), (k ? h : w) - 1)), o = (Y * w + X) * 4; alpha += (1 - beside) * over * (1 - smooth(0.1, 0.25, Math.max(...[0, 1, 2].map(c => Math.abs(data[q + c] - data[o + c]))) / 255)) }
     }
     out[q + 3] = alpha * 255
   }

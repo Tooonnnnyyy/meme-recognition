@@ -9,28 +9,46 @@ import { hang } from './lead.js'
 import { makeLead } from './parts.js'
 import { makeSkin } from './skin.js'
 import { Stage, ease } from './stage.js'
-import { LAST_V } from '../core/board.js'
+import { LAST_V, getBoard, guessedAt } from '../core/board.js'
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = 1.7, DOWN = 0.95, PLUG = 0.6          // seconds
 const between = (a, b, t) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k) }
+const STILL = 6, REACH = 24        // pixels
 const HIGH = 4, HOP = 4.5           // holes: how high a wire runs over the board, from where a part comes down
 
 export class Lifted extends Stage {
   // picture: the photo under X-ray, or the piece of it that `crop` says. called: what a hole is
   // called on it. wayOf(part, from, to): where a part runs in the photo, or null.
-  // rails: as seen in the photo, or known to be there because a leg is in one.
-  constructor(canvas, { found, picture, called, rails = found.seen.rails, ...rest }) {
+  // rails: as seen in the photo, or known to be there because a leg is in one. flat: see makeSkin.
+  // onTouch(hole): whoever only looks inside points at holes here too.
+  constructor(canvas, { found, picture, flat = null, called, rails = found.seen.rails, onTouch = null, ...rest }) {
     super(canvas, rest); const { seen: { H, width, height, crop }, boardId, columns } = found
-    Object.assign(this, { found, H, columns, size: [width, height], crop, P: pieceOf(eyeOf(H, columns, width, height), crop), boardId, rails, wayOf: () => null, tints: {}, head: null, loose: {}, leads: {}, veils: {}, spots: [] })
-    this.mat.removeFromParent(); this.renderer.shadowMap.enabled = false; this.bead = 0.5; this.glare = 0.1; this.setXray(true, true)
+    Object.assign(this, { found, H, columns, size: [width, height], crop, P: pieceOf(eyeOf(H, columns, width, height), crop), boardId, rails, onTouch, wayOf: () => null, tints: {}, head: null, loose: {}, leads: {}, veils: {}, spots: [] })
+    this.warm = new THREE.Group(); this.scene.add(this.warm); this.mat.removeFromParent(); this.renderer.shadowMap.enabled = false; this.bead = 0.5; this.glare = 0.1; this.setXray(true, true)
     this.board = makeBoard({ boardId, rails, glass: true, called }); this.desk.add(this.board.group); this.board.sweep(1)
     const { half, back, front } = this.board.size, box = new THREE.Box3(V(-half, -BOARD_HEIGHT, back), V(half, 0, front)), { position } = this.phone({ scale: 1, x: 0, y: 0 }, this.size)
-    this.around = { phone: position, box, pitch: found.lens.pitch(...found.lens.place('e5')) }; this.skin = makeSkin(picture, this.P, position, box); this.scene.add(this.skin.table, this.skin.board); this.stand(0)
+    this.around = { phone: position, box, pitch: found.lens.pitch(...found.lens.place('e5')) }; this.skin = makeSkin(picture, this.P, position, box, flat); this.scene.add(...[this.skin.table, this.skin.board, this.skin.parts].filter(Boolean)); this.stand(0)
   }
 
   // Nothing here can be moved by hand, only turned. Whoever has not done that yet sees all of it
   // also when the window changes.
-  listen() { this.on = {}; this.controls.addEventListener('start', () => { this.touched = true }) }
+  listen() {
+    const at = e => { const r = this.canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }; let down = null
+    this.on = {
+      pointerdown: e => { down = at(e) },
+      pointermove: e => { if (this.onTouch && !e.buttons && e.pointerType === 'mouse') this.point(this.holeAt(...at(e))) },
+      // A press that did not turn anything is meant for the hole under it.
+      pointerup: e => { const [x, y] = at(e), hole = this.onTouch && down && Math.hypot(x - down[0], y - down[1]) < STILL ? this.holeAt(x, y) : null; down = null; if (hole) this.onTouch(hole) },
+      pointerleave: () => this.point(null),
+    }
+    const c = this.canvas; c.addEventListener('pointerdown', this.on.pointerdown, { capture: true }); c.addEventListener('pointermove', this.on.pointermove); c.addEventListener('pointerup', this.on.pointerup); c.addEventListener('pointerleave', this.on.pointerleave)
+    this.controls.addEventListener('start', () => { this.touched = true })
+  }
+  holeAt(x, y) {
+    if (!this.up || this.flight) return null
+    let best = null, d = REACH; for (const { id } of getBoard(this.boardId).holes) { const p = guessedAt(this.rails, id) ? null : this.project(id), far = p?.seen ? Math.hypot(p.x - x, p.y - y) : d; if (far < d) { d = far; best = id } } return best
+  }
+  point(hole) { if (!this.onTouch || hole === (this.hovered || null)) return; this.show(hole); this.warm.clear(); if (hole) this.warm.add(this.board.glow(getBoard(this.boardId).byId.get(hole).net, '#ffb938')) }
   frameDesk() { if (this.up && !this.flight && this.about) { this.side = this.beside(this.about, this.phone({ scale: 1, x: 0, y: 0 }, this.size).position); this.settle() } }
 
   spot(id) {
@@ -93,7 +111,13 @@ export class Lifted extends Stage {
     const c = this.camera; c.position.lerpVectors(from.position, to.position, k); c.quaternion.slerpQuaternions(from.quaternion, to.quaternion, k)
     c.projectionMatrix.elements.forEach((_, i, all) => { all[i] = from.projection.elements[i] + (to.projection.elements[i] - from.projection.elements[i]) * k }); c.projectionMatrixInverse.copy(c.projectionMatrix).invert()
   }
-  steer(dt) {
+  // A cut-out is only true from where the phone was. Seen from elsewhere it would be a smear, so it goes.
+  flat() {
+    const { parts } = this.skin, { target } = this.side || {}; if (!parts || !target) return
+    parts.show(1 - between(0.1, 0.32, this.camera.position.clone().sub(target).angleTo(this.around.phone.clone().sub(target))))
+  }
+  steer(dt) { this.move(dt); this.flat() }
+  move(dt) {
     if (this.plug) this.plugIn()
     const f = this.flight; if (this.still) { this.aim(this.still, this.still, 0); return } if (!f) { if (this.up) super.steer(dt); return }
     f.at ||= performance.now(); const t = this.calm ? 1 : Math.min(1, (performance.now() - f.at) / 1000 / (f.up ? UP : DOWN)), k = ease(t); f.k = f.began + ((f.up ? 1 : 0) - f.began) * k; this.aim(f.from, f.to, k); this.stand(f.k)

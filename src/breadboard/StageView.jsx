@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { coveredBy } from './scene/layout.js'
+import { coveredBy, namesAbove } from './scene/layout.js'
 import { Stage } from './scene/stage.js'
 import { placeTag } from './words.js'
 import { useT } from '../i18n/react.jsx'
@@ -39,11 +39,15 @@ export function StageView({ boardId = 'half', rails = null, parts, view, fix, xr
   </div>
 }
 
+const isRail = hole => /^[TB]/.test(hole || '')
 // Hole names on the picture, kept beside their holes while the view turns.
 export function pinTags(nameOf, stage, box, fix) {
   if (!box) return
   const [wrong, right, over] = box.children, a = fix?.from && stage.project(fix.from), b = fix?.to && stage.project(fix.to), leftToRight = a && b && b.x >= a.x
-  const put = (el, text, at, side) => { const on = Boolean(text && at?.seen); el.classList.toggle('on', on); if (!on) return; if (el.textContent !== text) el.textContent = text; el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(${side < 0 ? 'calc(-100% - 9px)' : side > 0 ? '9px' : '-50%'}, ${side ? '8px' : '18px'})`; const w = el.offsetWidth, x = at.x + (side < 0 ? -w - 9 : side > 0 ? 9 : -w / 2), y = at.y + (side ? 8 : 18); el.box = [x, y, x + w, y + el.offsetHeight] }
+  const up = namesAbove(stage.parts || [], fix, id => stage.project(id))
+  const put = (el, text, at, side) => { const on = Boolean(text && at?.seen); el.classList.toggle('on', on); if (!on) return; if (el.textContent !== text) el.textContent = text; el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(${side < 0 ? 'calc(-100% - 9px)' : side > 0 ? '9px' : '-50%'}, ${!side ? '18px' : up ? 'calc(-100% - 8px)' : '8px'})`; const w = el.offsetWidth, h = el.offsetHeight, x = at.x + (side < 0 ? -w - 9 : side > 0 ? 9 : -w / 2), y = at.y + (!side ? 18 : up ? -8 - h : 8); el.box = [x, y, x + w, y + h] }
+  // A rail is called by the colour of its printed line, so its name is written in neither red nor green.
+  wrong.classList.toggle('plain', isRail(fix?.from)); right.classList.toggle('plain', isRail(fix?.to))
   put(wrong, a && nameOf(fix.from), a, leftToRight ? -1 : 1); put(right, b && nameOf(fix.to), b, leftToRight ? 1 : -1)
   const h = stage.hovered; put(over, h && h !== fix?.from && h !== fix?.to ? nameOf(h) : '', h && stage.project(h), 0)
 }

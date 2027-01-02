@@ -21,6 +21,11 @@ test('a lamp the wrong way round: its legs get their names', () => {
   const { v, s } = of(marks('a10', 'e10', 'f10', 'j9', 'j10', 'f9')); assert.equal(v.kind, 'turn'); assert.equal(s.fix, null); assert.deepEqual(s.legs, { j9: LEGS[0], j10: LEGS[1] }); assert.equal(colors(s)[net('j10')], '#ff5a4d')
 })
 
+test('a rail keeps out of red and green: these are the colours printed beside it', () => {
+  const { v, s } = of(marks('B-12', 'B+12', 'a10', 'b10', 'b11', 'a11')); assert.equal(v.reason, 'other-rail'); const all = colors(s); for (const hole of ['B-12', 'B+12']) { assert.ok(net(hole) in all, `${hole} is shown`); assert.ok(!['#ff5a4d', '#46d98a'].includes(all[net(hole)]), `${hole}: ${all[net(hole)]}`) }
+  assert.notEqual(all[net('B-12')], all[net('B+12')])
+})
+
 test('the same for the two photos on the first screen', () => {
   const at = id => getBoard('full').byId.get(id).net, bad = solidOf({ d: frontAnswer({ boardId: 'full' }, true) }, 'full'), good = solidOf({ d: frontAnswer({ boardId: 'full' }, false) }, 'full')
   assert.deepEqual(bad.fix, { from: 'f27', to: 'f26' }); assert.deepEqual(colors(bad), { [at('a26')]: undefined, [at('f27')]: '#ff5a4d', [at('f26')]: '#46d98a' }); assert.equal(good.fix, null); assert.equal(good.view.lamps.lamp, 1)

@@ -70,6 +70,6 @@ const CLOSEST = 6
 // by: how much closer, round the point [x, y] of the window; then moved by [dx, dy].
 export function zoomPicture(fit, [w, h], [width, height], by, [x, y], [dx, dy] = [0, 0]) {
   const scale = Math.min(CLOSEST, Math.max(Math.min(width / w, height / h), fit.scale * by)), k = scale / fit.scale
-  const put = (at, size, room) => Math.min(room / 2, Math.max(room / 2 - size * scale, at))
+  const put = (at, size, room) => (size * scale <= room ? (room - size * scale) / 2 : Math.min(room / 2, Math.max(room / 2 - size * scale, at)))
   return { scale, x: put(x - (x - fit.x) * k + dx, w, width), y: put(y - (y - fit.y) * k + dy, h, height) }
 }

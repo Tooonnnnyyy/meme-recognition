@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { translator } from '../src/i18n/index.js'
-import { assumed, fromTo, holeName, holeTag, lengthOf, mustBeLong, placeName, stopsSay, takenBy, together, whyWrong } from '../src/breadboard/words.js'
+import { assumed, begun, eitherOf, fromTo, holeName, holeTag, lengthOf, mustBeLong, placeName, stopsSay, takenBy, together, whyWrong } from '../src/breadboard/words.js'
 
 test('sentences follow each other with a space in English and without one in Chinese', () => {
   assert.equal(together({ lang: 'en' }, 'One.', false, 'Two.'), 'One. Two.'); assert.equal(together({ lang: 'zh' }, '一。', null, '二。'), '一。二。'); assert.equal(together({ lang: 'en' }, 'One.', undefined), 'One.')
@@ -56,4 +56,12 @@ test('the practice page names a rail as the other page does, not by our own numb
 test('pins read well inside a sentence in both languages', () => {
   const wire = [{ id: 'w', type: 'wire', ends: ['pin:GND', 'a12'] }], fix = { part: 'w', reason: 'wrong-pin', from: 'pin:GND', to: 'pin:13' }
   assert.equal(whyWrong(zh, fix, wire), '代码控制的是 13 号引脚，这根线插在 GND 引脚。'); assert.equal(whyWrong(en, fix, wire), 'The code switches pin 13. This wire sits in GND.'); assert.equal(zh('breadboard.works.round', { start: placeName(zh, 'pin:13') }), '电流从 13 号引脚出发，穿过每个零件，回到 GND。')
+})
+
+test('a line that begins with a hole keeps its small letter, every other English one begins with a large one', () => {
+  const zero = { ...found, print: { by: -2, flipped: false, side: null } }
+  assert.equal(eitherOf(en, found, 'f26', 'f27'), 'f26 or f27?'); assert.equal(eitherOf(en, zero, 'a1', 'a2'), 'The hole before a0 or a0?'); assert.equal(eitherOf(en, found, 'T+3', 'T-3'), 'The red rail beside j or the blue rail beside j?'); assert.equal(eitherOf(zh, zero, 'a1', 'a2'), 'a0 前面那个孔还是 a0？')
+  assert.equal(begun(en, holeName(en, found, 'B-3')), 'The blue rail beside a')
+  assert.match(takenBy(en, found, { hole: 'B-12', by: 'short' }, true), /^The blue rail beside a is now marked as /); assert.match(takenBy(en, found, { hole: 'f27', by: 'long' }, true), /^f27 is now marked as /)
+  const side = (from, to, seen) => whyWrong(en, { part: 'x', reason: 'next-column', from, to }, [], seen); assert.match(side('a1', 'a2', zero), /^The hole before a0 and a0 are neighbours/); assert.match(side('f27', 'f26', found), /^f27 and f26 are neighbours/)
 })

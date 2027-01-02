@@ -68,6 +68,18 @@ test('two rails side by side: each name stands on its own side of the two holes'
   const pitch = lens.pitch(...lens.place('B-12')); assert.ok(Math.abs(wrong.at[0] - right.at[0]) > 2.5 * pitch, `${wrong.at} ${right.at}`)
 })
 
+test('a rail has a colour of its own, so neither its name nor its metal is painted red for wrong or green for right', () => {
+  const v = verdictOf({ signal: 'a10', 'resistor-1': 'b10', 'resistor-2': 'b14', long: 'c14', short: 'B-12', ground: 'B+12' }), { names, rings, way } = storyFor(lens, 'half', v); assert.equal(v.reason, 'other-rail')
+  assert.ok(names.length === 2 && names.every(n => n.plain)); assert.deepEqual(rings.map(r => [r.tone, Boolean(r.plain)]).sort(), [['right', true], ['wrong', true]], 'the ring itself still tells'); assert.ok(way.filter(s => s.under && /^[TB]/.test(s.hole)).every(s => s.plain))
+  const row = storyFor(lens, 'half', verdictOf({ signal: 'a10', 'resistor-1': 'c10', 'resistor-2': 'c14', long: 'd15', short: 'd16', ground: 'a16' })); assert.ok([...row.names, ...row.rings, ...row.way].every(s => !s.plain))
+})
+
+test('what could not be followed in the photo is marked as a guess, and where no lamp was seen none shines', () => {
+  const v = verdictOf({ signal: 'a10', 'resistor-1': 'c10', 'resistor-2': 'c15', long: 'd15', short: 'd16', ground: 'a16' }), seen = { lineOf: (part, a, b) => (part.type === 'led' ? null : [lens.hole(a.startsWith('pin:') ? b : a), [400, 300], [410, 310]]) }
+  const { way, lamp, lit } = storyFor(lens, 'half', v, seen); assert.equal(lit, true); assert.deepEqual(way.filter(s => s.part).map(s => [s.part, Boolean(s.guess)]), [['wire-1', false], ['resistor', false], ['lamp', true], ['wire-2', false]]); assert.equal(lamp, null)
+  const head = { at: [500, 200], size: 20 }; assert.equal(storyFor(lens, 'half', v, { ...seen, lamp: head }).lamp, head)
+})
+
 test('across the groove: each name has a spot beside its own ring, away from the gap both share', () => {
   const v = verdictOf({ signal: 'a10', 'resistor-1': 'f10', 'resistor-2': 'f15', long: 'g15', short: 'g16', ground: 'j16' }), story = storyFor(lens, 'half', v); assert.deepEqual([v.from, v.to].map(h => h.slice(1)), ['10', '10']); assert.notEqual(v.from[0] < 'f', v.to[0] < 'f')
   const [a, b] = story.names, far = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]), pitch = lens.pitch(...lens.place(v.from)); assert.ok(far(a.spots[0], b.spots[0]) < 1.2 * pitch, 'the best spots of both are in the groove')

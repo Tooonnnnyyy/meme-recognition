@@ -28,7 +28,12 @@ test('beside the board the photo steps back into the dark', () => {
 
 test('what reaches over the edge of the board fades out there instead of being cut off', () => {
   const { alpha } = scene({ pitch: 16 }, (u, v) => Math.abs(u - 15) < 1 && v > 5), edge = 11 + 4.8, bare = alpha(24, edge + 0.7)
-  assert.ok(alpha(15, edge - 0.4) > 0.9); assert.ok(alpha(15, edge + 0.7) > 0.85, `just outside ${alpha(15, edge + 0.7).toFixed(2)}`); assert.ok(Math.abs(alpha(15, edge + 5) - bare) < 0.03, 'further out like the table'); assert.ok(Math.abs(bare - 0.5) < 0.05, `table ${bare.toFixed(2)}`)
+  assert.ok(alpha(15, edge - 0.4) > 0.9); assert.ok(alpha(15, edge + 0.5) > 0.85, `just outside ${alpha(15, edge + 0.5).toFixed(2)}`); assert.ok(Math.abs(alpha(15, edge + 5) - bare) < 0.03, 'further out like the table'); assert.ok(Math.abs(bare - 0.5) < 0.05, `table ${bare.toFixed(2)}`)
+})
+
+test('the table beside a part that ends at the edge steps back like the rest of the table', () => {
+  const edge = 11 + 4.8, { alpha } = scene({ pitch: 16 }, (u, v) => Math.abs(u - 15) < 1 && v > 5 && v < edge), bare = alpha(24, edge + 0.7)
+  assert.ok(alpha(15, edge - 0.4) > 0.9); for (const far of [0.4, 0.7, 1.5, 2.5]) assert.ok(Math.abs(alpha(15, edge + far) - bare) < 0.05, `${far} holes outside: ${alpha(15, edge + far).toFixed(2)}, the table ${bare.toFixed(2)}`)
 })
 
 test('something that covers a long stretch of the board is still a part, all the way through', () => {
@@ -80,6 +85,11 @@ test('light that falls softly into the groove between two parts is not a part, a
     for (const u of [13, 14, 15]) assert.ok(alpha(u, 5.5) < 0.2, `light ${much} at ${u}: ${alpha(u, 5.5).toFixed(2)}`)
     for (const v of [5, 5.5, 6]) assert.ok(alpha(22, v) > 0.6, `leg at ${v}: ${alpha(22, v).toFixed(2)}`)
   }
+})
+
+test('a leg that passes close to another part takes nothing away from it', () => {
+  const width = 80, height = 40, data = new Uint8ClampedArray(width * height * 4).fill(190), q = (x, y) => (y * width + x) * 4 + 3; for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data[q(x, y)] = y >= 13 ? 255 : 0
+  const out = withLegs({ data, width, height }, [{ line: [[10, 10], [60, 10]], wide: 3 }]); for (let y = 13; y < height; y++) for (let x = 0; x < width; x++) assert.equal(out[q(x, y)], 255, `${x},${y}`)
 })
 
 test('a leg whose way is known is whole, also where its metal looked like the board', () => {

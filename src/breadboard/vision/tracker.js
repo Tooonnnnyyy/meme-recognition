@@ -7,7 +7,8 @@ import { columnSlip, findRails, railAlong, railColours, railSpot, turnRail } fro
 import { fitWarp } from './warp.js'
 
 const same = (u, v) => [u, v]
-const PLUS_BY_DEFAULT = { top: 'near', bottom: 'far' }, OTHER = { top: 'bottom', bottom: 'top', near: 'far', far: 'near' }
+export const PLUS_BY_DEFAULT = { top: 'near', bottom: 'far' }
+const OTHER = { top: 'bottom', bottom: 'top', near: 'far', far: 'near' }
 
 // Which row is plus, by the printed lines. On all boards looked at the lines of both rails come in the same order from
 // one edge to the other, so a faint pair goes by the clearer one.

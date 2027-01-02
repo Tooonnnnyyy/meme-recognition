@@ -77,10 +77,52 @@ test('a wire that loops back is followed all the way to the edge', () => {
   assert.ok(off(line, wire) < 0.6, off(line, wire).toFixed(2)); const end = lens.at(29, -2.2); assert.ok(Math.hypot(line.at(-1)[0] - end[0], line.at(-1)[1] - end[1]) < 2.5 * 24, `ends at ${line.at(-1).map(Math.round)}, the edge is at ${end.map(Math.round)}`)
 })
 
+test('a shadow between its hole and the edge is not taken for the wire', () => {
+  const railed = makeLens({ H: view({ pitch: 24 }), columns: 30, boardId: 'half', rails: { top: { near: 2.8, phase: 0, gap: 1, jump: 0, slant: 0, stretch: 0, plus: 'near', sign: 'seen', score: 0.9 }, bottom: null }, width: W, height: H }), from = railed.place('T-12'), wire = [from, [from[0] + 2, from[1] + 2], [from[0] + 8, from[1] + 4], [from[0] + 20, from[1] + 3]]
+  const line = follower(cutWith([{ r: 0.34, color: [70, 70, 74], points: [from, [from[0] - 0.4, from[1] - 3]] }, { r: 0.28, color: RED, points: wire }]), W, H, railed).lineOf({ type: 'wire' }, 'T-12', 'pin:13'); assert.ok(reaches(line, wire[2]) < 0.6)
+})
+
 // As the cut-out is beside the board: nothing is cut out there, but the picture goes on.
 function onTable(shapes, table) {
   const cut = cutWith(shapes); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = (y * W + x) * 4; if (!cut[q + 3]) cut.set([...table, 0], q); if (x > lens.at(30, 5)[0]) cut[q + 3] = 60 } return cut
 }
+// A jumper wire: a black housing over the hole, then the wire in its own colour.
+const BLACK = [24, 24, 28], RED = [200, 30, 40], jumper = (color, housing, rest) => [{ r: 0.42, color: BLACK, points: housing }, { r: 0.28, color, points: [housing.at(-1), ...rest] }]
+const reaches = (line, [u, v]) => { const [x, y] = lens.at(u, v); return Math.min(...line.map(p => Math.hypot(p[0] - x, p[1] - y))) / 24 }
+
+test('a red wire in a black housing keeps to its own colour where a black wire stands right beside it', () => {
+  const red = [[10, 9], [10.4, 5], [7, 0], [4, -7]], dark = [[11, 9], [11.2, 5], [15, 0], [19, -7]], f = follower(cutWith([...jumper(BLACK, dark.slice(0, 2), dark.slice(2)), ...jumper(RED, red.slice(0, 2), red.slice(2))]), W, H, lens)
+  const pin = { id: 'in', type: 'wire', ends: ['pin:13', 'c11'] }, gnd = { id: 'out', type: 'wire', ends: ['c12', 'pin:GND'] }, { lineOf } = f.trace([pin, gnd]); assert.ok(off(lineOf(pin, 'c11', 'pin:13'), red) < 0.6, off(lineOf(pin, 'c11', 'pin:13'), red).toFixed(2)); assert.ok(off(lineOf(gnd, 'c12', 'pin:GND'), dark) < 0.6)
+})
+
+test('two wires are never led along one: the one that is lost beside it ends there, the other goes on', () => {
+  // Of the first wire only the housing can be seen: the wire itself has the colour of the board.
+  const stub = [[10, 9], [10.6, 5]], dark = [[12, 9], [11.8, 5], [15, 0], [19, -7]], f = follower(cutWith([...jumper(BLACK, dark.slice(0, 2), dark.slice(2)), { r: 0.42, color: BLACK, points: stub }]), W, H, lens)
+  const pin = { id: 'in', type: 'wire', ends: ['pin:13', 'c11'] }, gnd = { id: 'out', type: 'wire', ends: ['c13', 'pin:GND'] }, { lineOf } = f.trace([pin, gnd]), a = lineOf(pin, 'c11', 'pin:13'), b = lineOf(gnd, 'c13', 'pin:GND'); assert.ok(off(b, dark) < 0.6 && reaches(b, [15, 0]) < 0.5, 'the black wire is followed'); assert.ok(!a || reaches(a, [15, 0]) > 2, 'the other one not along it')
+})
+
+test('where two wires cross at a flat angle, each goes on along its own colour, though the other one is easier to follow', () => {
+  const red = [[4, 9], [8, 6.4], [14, 4.2], [20, 3.6], [31, 1]], dark = [[6, 1], [12, 3.4], [20, 4.6], [31, 8.5]]
+  for (const [thin, thick] of [[red, dark], [dark, red]]) {
+    const f = follower(cutWith([{ r: 0.2, color: thin === red ? RED : BLACK, points: thin }, { r: 0.4, color: thick === red ? RED : BLACK, points: thick }]), W, H, lens)
+    for (const [hole, way] of [['c5', red], ['i7', dark]]) { const far = off(f.lineOf({ type: 'wire' }, hole, 'pin:13'), way); assert.ok(far < 0.6, `${hole}, ${thin === way ? 'the thin one' : 'the thick one'}: ${far.toFixed(2)}`) }
+  }
+})
+
+test('a wire that is lost in the middle of the board ends there, instead of going on along another one', () => {
+  const red = [[4, 9], [8, 6], [14, 4]], dark = [[14.5, 4], [20, 2], [24, -1]], f = follower(cutWith([...jumper(RED, red.slice(0, 2), red.slice(2)), { r: 0.28, color: BLACK, points: dark }]), W, H, lens)
+  const line = f.lineOf({ type: 'wire' }, 'c5', 'pin:13'); assert.ok(reaches(line, [13, 4.3]) < 0.7, 'as far as it can be seen'); assert.ok(reaches(line, [18, 2.7]) > 1.5, 'and no further')
+})
+
+test('a wire that is black further up than a housing is long is a black wire, also where a red one runs along it', () => {
+  const dark = [[4, 9], [10, 6], [14, 5], [20, 5.8], [24, 12]], red = [[11, 4.9], [14, 4.5], [20, 5.2], [24.8, 12]], f = follower(cutWith([{ r: 0.2, color: BLACK, points: dark }, { r: 0.4, color: RED, points: red }]), W, H, lens), far = off(f.lineOf({ type: 'wire' }, 'c5', 'pin:GND'), dark); assert.ok(far < 0.5, far.toFixed(2))
+})
+
+test('a wire that leaves the board right beside its hole is followed too', () => {
+  const railed = makeLens({ H: view({ pitch: 24 }), columns: 30, boardId: 'half', rails: { top: { near: 2.8, phase: 0, gap: 1, jump: 0, slant: 0, stretch: 0, plus: 'near', sign: 'seen', score: 0.9 }, bottom: null }, width: W, height: H }), from = railed.place('T-12'), way = [from, [from[0] + 0.4, from[1] - 1], [from[0] + 2, from[1] - 3.2]]
+  const line = follower(cutWith([{ r: 0.28, color: RED, points: way }]), W, H, railed).lineOf({ type: 'wire' }, 'T-12', 'pin:13'); assert.ok(line, 'it is found'); assert.ok(off(line, way) < 0.6)
+})
+
 test('beside the board a wire is followed by its colour, and not along a table that looks the same', () => {
   const wire = [[24, 9], [27, 7], [30, 6], [32, 4.4], [33.6, 4]], shape = [{ r: 0.3, color: [200, 60, 50], points: wire }], trace = table => follower(onTable(shape, table), W, H, lens).trace([{ id: 'w', type: 'wire', ends: ['pin:13', 'c25'] }]).lineOf({ id: 'w' }, 'c25')
   const line = trace([206, 204, 198]); assert.ok(off(line, wire) < 0.5, off(line, wire).toFixed(2)); const end = lens.at(33, 4.1); assert.ok(Math.hypot(line.at(-1)[0] - end[0], line.at(-1)[1] - end[1]) < 1.2 * 24, `ends at ${line.at(-1).map(Math.round)}, seen until ${end.map(Math.round)}`)

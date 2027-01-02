@@ -20,18 +20,20 @@ export function curveOf(lens, part, from, to) {
 }
 
 // d: a diagnosis. lineOf(part, from, to) may know where a part really runs in the photo;
-// null from it means that it does not.
+// null from it means that it does not, and then that stretch is a guess. lamp: where its head
+// is in the photo; without it no light is drawn. plain: a rail. Its printed line is red or
+// blue, so the colours that mean wrong and right stay off its metal and its name.
 // hidden: a hole nobody could look into. The current waits there. alarm: it runs where it
 // burns something. d.flow: the way the current takes, when it is known already. moves: what
 // was done on the screen until it worked.
 export function storyOn(lens, boardId, d, { state = d.story?.state || { high: ['13'] }, lineOf = () => null, lamp = null, names = null, nameOf = id => id, behind = {}, hidden = null, alarm = false, moves = [] } = {}) {
-  const way = (...a) => lineOf(...a) || curveOf(lens, ...a), board = getBoard(boardId), { parts } = d, led = parts.find(p => p.type === 'led'), glows = Boolean(led) && simulate({ boardId, parts, ...state }).lamps[led.id]?.state === 'lit', lit = glows && !hidden && !alarm
+  const board = getBoard(boardId), isRail = hole => board.byId.get(hole)?.kind === 'rail', { parts } = d, led = parts.find(p => p.type === 'led'), glows = Boolean(led) && simulate({ boardId, parts, ...state }).lamps[led.id]?.state === 'lit', lit = glows && !hidden && !alarm
   const all = d.flow || (led ? trace(parts, led.id, state, boardId) : { legs: [], stopsAt: null }), round = Boolean(all.round) && !lit && !hidden, stretches = [], till = hidden ? all.legs.findIndex(l => l.from === hidden || l.to === hidden) : -1
   // Up to the hidden leg: a part that starts there is not reached any more.
   const legs = till < 0 ? all.legs : all.legs.slice(0, till + (all.legs[till].to === hidden ? 1 : 0)), stopsAt = hidden || all.stopsAt
   legs.forEach((leg, k) => {
     const before = legs[k - 1]; if (before && !isPin(before.to)) stretches.push({ under: true, hole: before.to, points: insideMetal(lens, before.to, leg.from) })
-    stretches.push({ part: leg.part, points: way(parts.find(p => p.id === leg.part), leg.from, leg.to), behind: behind[leg.part] })
+    const part = parts.find(p => p.id === leg.part), line = lineOf(part, leg.from, leg.to); stretches.push({ part: leg.part, points: line || curveOf(lens, part, leg.from, leg.to), guess: !line, behind: behind[leg.part] })
   })
   const end = legs.at(-1)?.to
   if (!lit && !hidden && end && !isPin(end)) {                     // it still fills the strip it ended in
@@ -42,13 +44,12 @@ export function storyOn(lens, boardId, d, { state = d.story?.state || { high: ['
   const fix = !lit && d.fix?.kind === 'move' && d.fix.from && !isPin(d.fix.from) ? { from: d.fix.from, to: isPin(d.fix.to) ? null : d.fix.to } : null, turn = !lit && !hidden && d.fix?.kind === 'turn'
   // goal: the strip that waits for the leg that moves. It is no wrong place, even when the current stops there.
   const path = measure(stretches.flatMap(s => s.points)), goal = fix?.to && clipOf(board, fix.to); let n = 0
-  const stages = stretches.map((s, k) => { const from = k ? path.at[n] : 0; n += s.points.length; return { ...s, from, to: k === stretches.length - 1 ? path.total : path.at[n], ...(s.under && { goal: clipOf(board, s.hole) === goal }) } })
-  const spot = led && led.ends.every(e => e && !isPin(e)) ? (([a, b]) => lens.at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, -3.1))(led.ends.map(e => lens.place(e))) : null
+  const stages = stretches.map((s, k) => { const from = k ? path.at[n] : 0; n += s.points.length; return { ...s, from, to: k === stretches.length - 1 ? path.total : path.at[n], ...(s.under && { goal: clipOf(board, s.hole) === goal, plain: isRail(s.hole) }) } })
   // A name stands beyond the end of its strip, where it covers no metal, or else beside its
   // hole, on the side away from the other one that is named. On a rail it stands beside it.
   const label = (hole, tone, other) => {
-    const [u, v] = lens.place(hole), way = (other && Math.sign(u - lens.place(other)[0])) || (tone === 'right' ? 1 : -1), put = spots => ({ text: nameOf(hole), tone, from: lens.hole(hole), at: spots[0], spots })
-    if (board.byId.get(hole).kind === 'rail') return put([[way * 1.9, 0], [0, -1.2], [0, 1.2], [-way * 1.9, 0]].map(([a, b]) => lens.at(u + a, v + b)))
+    const [u, v] = lens.place(hole), way = (other && Math.sign(u - lens.place(other)[0])) || (tone === 'right' ? 1 : -1), put = spots => ({ text: nameOf(hole), tone, plain: isRail(hole), from: lens.hole(hole), at: spots[0], spots })
+    if (isRail(hole)) return put([[way * 1.9, 0], [0, -1.2], [0, 1.2], [-way * 1.9, 0]].map(([a, b]) => lens.at(u + a, v + b)))
     const strip = board.holes.filter(h => h.net === clipOf(board, hole)).map(h => lens.place(h.id)[1]), [a, b] = [Math.min(...strip) - 1.15, Math.max(...strip) + 1.15], [near, far] = v - a <= b - v ? [a, b] : [b, a]
     return put([lens.at(u, near), lens.at(u + way * 1.4, v), lens.at(u - way * 1.4, v), lens.at(u, far)])
   }
@@ -56,9 +57,9 @@ export function storyOn(lens, boardId, d, { state = d.story?.state || { high: ['
   // and once it works the same for everything that was done.
   const pairOf = ({ from, to }) => [{ hole: from, tone: 'wrong', other: to }, ...(to ? [{ hole: to, tone: 'right', other: from }] : [])], bothOf = tone => led.ends.map((hole, k) => ({ hole, tone, other: led.ends[1 - k] }))
   const points = lit ? moves.flatMap(m => (m.step === 'turn' ? bothOf('right') : pairOf(m))) : hidden ? [{ hole: hidden, tone: 'ask' }] : fix ? pairOf(fix) : turn ? bothOf('wrong') : stopsAt && !isPin(stopsAt) ? [{ hole: stopsAt, tone: 'wrong', silent: true }] : []
-  const rings = points.map(({ hole, tone }) => ({ hole, tone, ...(!lit && tone !== 'wrong' && { strip: true }) }))
+  const rings = points.map(({ hole, tone }) => ({ hole, tone, plain: isRail(hole), ...(!lit && tone !== 'wrong' && { strip: true }) }))
   const said = points.filter(p => !p.silent).map(p => label(p.hole, p.tone === 'ask' ? undefined : p.tone, p.other)).map(l => (hidden ? { ...l, text: l.text.replace(/^[a-j](?=-?\d)/, '') } : l))
-  return { parts, lit, ask: Boolean(hidden), short: alarm, round, stopsAt: lit || isPin(stopsAt) ? null : stopsAt, fix: hidden ? null : fix, rings, path, way: stages, lampPart: led?.id, lamp: lamp || (spot && { at: spot, size: lens.pitch(...lens.place(led.ends[0])) * 1.5 }), names: names || said }
+  return { parts, lit, ask: Boolean(hidden), short: alarm, round, stopsAt: lit || isPin(stopsAt) ? null : stopsAt, fix: hidden ? null : fix, rings, path, way: stages, lampPart: led?.id, lamp, names: names || said }
 }
 
 // The picture that belongs to a verdict on a person's own board.

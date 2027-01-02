@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BOARDS } from '../src/breadboard/core/board.js'
-import { byHand, foundBy, renamed } from '../src/breadboard/photo/read.js'
+import { byHand, edged, foundBy, provenIn, renamed } from '../src/breadboard/photo/read.js'
 import { resized } from '../src/breadboard/photo/rows.js'
-import { spotOf } from '../src/breadboard/scene/layout.js'
+import { deskOf, spotOf } from '../src/breadboard/scene/layout.js'
 import { apply, invert } from '../src/breadboard/vision/homography.js'
 import { spotsNear } from '../src/breadboard/vision/lattice.js'
 import { findRails } from '../src/breadboard/vision/rails.js'
@@ -58,6 +58,16 @@ test('without a printed line the sign is a guess and says so', () => {
   const [hidden, other] = top.sign === 'guessed' ? [top, bottom] : [bottom, top]; assert.deepEqual([hidden.sign, other.sign], ['guessed', 'seen']); assert.notEqual(hidden.plus, other.plus); assert.ok(Math.abs(hidden.near - 3.9) < 0.15 && Math.abs(hidden.phase - 0.5) < 0.15, JSON.stringify(hidden))
 })
 
+test('a rail that was snapped off is told from one that parts hide: where there is no plastic, none is drawn', () => {
+  const H = view({ pitch: 23 }), read = (draw, lost, fade = 0) => { const frame = drawBoard({ H, ...draw }); frame.data.forEach((c, k) => { if (k % 4 < 3) frame.data[k] = c * (1 - fade * ((k >> 2) % 960) / 960) }); const { rails, ...seen } = settle(frame); return edged(foundBy({ ...seen, width: 960, height: 540, rails: lost ? { ...rails, top: { ...rails.top, score: 0 } } : rails }, true), frame) }
+  const gone = read({ rails: { top: null } }); assert.equal(gone.seen.rails.top.score, 0); assert.equal(gone.seen.rails.top.off, true); assert.ok(!gone.seen.rails.bottom.off); assert.equal(gone.sure, true)
+  assert.equal(gone.lens.edge('top'), 1.5); assert.ok(gone.lens.edge('bottom') > 4); assert.equal(gone.lens.gone('T+3'), true); assert.deepEqual(['B+3', 'j5', 'a5'].map(gone.lens.gone), [false, false, false])
+  const { back, front } = deskOf('half', gone.seen.rails).board; assert.ok(Math.abs(-back - 5.5 - 1.5) < 1e-9 && front - 5.5 > 4)
+  // Parts over three places of five, and light that falls off to one end.
+  const part = (u, v) => (v < -1.6 && Math.floor(u / 2) % 5 > 1 ? [30, 60, 160] : false); assert.ok(!read({ covered: part }, true).seen.rails.top.off); assert.ok(!read({}, true, 0.6).seen.rails.top.off)
+  const close = view({ pitch: 23 }); close[5] -= 120; const frame = drawBoard({ H: close }), cutOff = foundBy({ ...settle(frame), width: 960, height: 540 }, true), { rails } = cutOff.seen; assert.ok(!edged(foundBy({ ...cutOff.seen, rails: { ...rails, top: { ...rails.top, score: 0 } } }, true), frame).seen.rails.top.off, 'outside the photo nobody knows')
+})
+
 test('a turned board has its rails where they were', () => {
   const H = view(FULL), rail = (near, phase, slant, jump) => ({ near, phase, slant, stretch: 0.3, gap: 1.1, jump, plus: 'near', sign: 'seen' }), found = foundBy({ H, columns: 63, boardId: 'full', rails: { top: rail(4, 1.5, 0.4, 1), bottom: rail(3, 2, -0.2, 0) }, width: 1400, height: 620, warp: null }, true), round = renamed(found, { turned: true, by: 0 })
   for (const [id, now] of [['T+1', 'B+50'], ['T-25', 'B-26'], ['T+26', 'B+25'], ['B+7', 'T+44'], ['B-50', 'T-1']]) { const [x, y] = found.lens.hole(id), [a, b] = round.lens.hole(now); assert.ok(Math.hypot(x - a, y - b) < 0.01, `${id} is ${now}: ${Math.hypot(x - a, y - b).toFixed(1)} px off`) }
@@ -73,4 +83,10 @@ test('four corners tapped by hand: rails far outside are found too', () => {
 test('rows that are counted anew by six or more: the rails are looked for again', () => {
   const H = view(FULL), frame = drawBoard({ ...FULL, H, rails: { top: { phase: 1.5, jump: 1 }, bottom: { phase: 1.5, jump: 1 } } }), { place, ...seen } = settle(frame), found = foundBy({ ...seen, width: 1400, height: 620, warp: place.data ?? null }, true), off = r => ({ ...r, phase: r.phase - 12 })
   const right = resized(foundBy({ ...found.seen, rails: { top: off(found.seen.rails.top), bottom: off(found.seen.rails.bottom) } }, true), frame, true), [e, id] = worst({ ...FULL, rails: { top: { phase: 1.5, jump: 1 }, bottom: { phase: 1.5, jump: 1 } } }, H, right.lens.hole); assert.ok(e < 0.3, `${id} is ${e.toFixed(2)} holes off`)
+})
+
+test('a leg that was marked in a rail nobody could see proves it: from then on the photo shows its metal too', () => {
+  const rail = score => ({ near: 2.8, phase: 0.5, gap: 1, jump: 0, slant: 0, stretch: 0, plus: 'near', sign: 'guessed', score }), found = { ...foundBy({ H: view({}), columns: 30, boardId: 'half', rails: { top: rail(0), bottom: rail(0.9) }, width: 960, height: 540, warp: null }, true), cut: 'kept' }
+  assert.equal(found.lens.there('T+3'), false); const now = provenIn(found, ['a5', null, 'T-20', 'B+4']); assert.ok(now.lens.there('T+3') && now.lens.there('T-9')); assert.deepEqual([now.sure, now.boardId, now.lens.hole('c7')], [true, 'half', found.lens.hole('c7')]); assert.ok(now.cut)
+  assert.equal(provenIn(found, ['a5', null, 'B+4']), found, 'nothing new'); assert.equal(provenIn({ ...found, seen: { ...found.seen, rails: null } }, ['T-20']).seen.rails, null)
 })

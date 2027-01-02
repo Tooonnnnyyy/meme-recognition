@@ -3,7 +3,7 @@
 import { BOARDS, LAST_V, ROW_V } from '../core/board.js'
 import { toGray } from '../vision/holes.js'
 import { fitHomography } from '../vision/homography.js'
-import { makeLikeness, rowEvidence, settle, spotsNear } from '../vision/lattice.js'
+import { makeLikeness, rowEvidence, settle, shiftGrid, spotsNear } from '../vision/lattice.js'
 import { railFrom } from '../vision/rails.js'
 import { railsBeside } from '../vision/tracker.js'
 import { fitWarp } from '../vision/warp.js'
@@ -49,6 +49,19 @@ function ends(found, frame) {
 // Do they end where the holes end? If not, the board is one that is not known here, or the grid lies wrong.
 export function endsRight(found, frame) { const { bare, more } = ends(found, frame); return bare < 3 && !more }
 
+// With one half of the strip hidden or outside the photo, a rail beside the other half fills the place of two of its
+// rows, and the row beyond those two shows no hole at all; or it lies outside the photo, and the two have a gap after
+// every five holes. Then everything lies seven rows too far across. It is moved back when that puts the rail where
+// rails are; if not, nobody can be sure of this grid. A small board has no rails, so that one is a piece of a longer one.
+const MOVED = [[2, [3, 4], 7], [9, [8, 7], -7]]           // the row without a hole, the two beside it, and how far the rows are off
+export function offRail(found, frame) {
+  const open = openIn(frame, found), shown = shownIn(found.lens, frame), inView = v => rows(0, found.columns - 1).filter(u => shown(u, v)), share = (all, v) => all.filter(u => open(u, v)).length / all.length
+  const gaps = ([v, w]) => { const all = inView(v).filter(u => shown(u, w)), half = found.columns / 2; return [all.filter(u => u < half), all.filter(u => u >= half)].some(part => rows(0, 5).some(p => { const gap = part.filter(u => u % 6 === p), rest = part.filter(u => u % 6 !== p); return gap.length > 1 && [v, w].every(r => share(gap, r) < 0.1 && share(rest, r) >= 0.7) })) }
+  const off = MOVED.find(([out, two]) => { const a = inView(out), b = inView(two[0]); return b.length >= IN_VIEW && share(b, two[0]) >= HOLES && (a.length < IN_VIEW ? gaps(two) : share(a, out) < 0.05) })?.[2]; if (!off) return found
+  const boardId = BOARDS[found.boardId].railGroups ? found.boardId : 'half', { columns } = BOARDS[boardId], { width, height } = frame, fine = settle(frame, shiftGrid(found.seen.H, 0, off), columns), place = fine && fitWarp(fine.H, columns, fine.spots), rails = fine && railsBeside(frame, { ...fine, columns, boardId }, place || undefined)
+  return rails?.[off > 0 ? 'top' : 'bottom']?.score ? { ...foundBy({ H: fine.H, columns, boardId, rails, width, height, warp: place?.data ?? null, print: null }, found.sure), others: found.others } : { ...found, sure: false }
+}
+
 // The holes stay where they are and get other numbers: counted from the other end if turned, then `by` rows
 // further on. A row of holes, or two that can hardly be seen, that would come to lie before the first or after the
 // last row proves a longer board, and so does a number that somebody has read on it (least). Null when no board is
@@ -64,16 +77,18 @@ function counted(found, { turned, by, least = 0 }, frame) {
 
 // The board with its rows and letters as they are printed; names is what readPrint found. Null when they do not fit the holes.
 export function asPrinted(found, names, frame = null) {
-  let way = names, offset = 0, side = null
+  let way = names, offset = 0, side = null, total = null
   if (names.twoWay) {
-    // Two rows of numbers for two ways to hold it: the one that stands upright in the photo counts.
-    const middle = (found.columns - 1) / 2, down = found.lens.at(middle, 6)[1] - found.lens.at(middle, 5)[1], feet = w => (w.turned ? -down : down), sum = names.top.by + names.bottom.by
+    // Two rows of numbers for two ways to hold it: the one that stands upright in the photo says where a is. On a
+    // standing board none does; there the letters at the near end are read from the left, so a comes first.
+    const middle = (found.columns - 1) / 2, [over, down] = found.lens.at(middle, 6).map((p, k) => p - found.lens.at(middle, 5)[k]), foot = Math.abs(down) > 0.3 * Math.abs(over) ? down : over, feet = w => (w.turned ? -foot : foot), sum = names.top.by + names.bottom.by
     side = feet(names.top) >= feet(names.bottom) ? 'top' : 'bottom'; way = { ...names[side], wide: true }; offset = sum % 2 ? way.by : sum / 2
     if (way.turned) side = side === 'top' ? 'bottom' : 'top'
+    total = found.columns + 1 + sum
   } else if (found.columns >= BOARDS.full.columns && (way.by === -1 || way.by === -2)) offset = way.by    // some long boards count from the second or third row
   const right = counted(found, { turned: way.turned, by: way.by - offset, least: names.least }, frame)
   // Numbers that are read along a lying board go with an a at the top, on every board looked at.
-  return right && foundBy({ ...right.seen, print: offset || way.wide ? { by: offset, flipped: Boolean(way.wide), side } : null }, right.sure)
+  return right && foundBy({ ...right.seen, print: offset || way.wide ? { by: offset, flipped: Boolean(way.wide), side, ...(side && { sum: total }) } : null }, right.sure)
 }
 
 // Do two looks put the same names on the holes that the photo shows?
@@ -93,9 +108,10 @@ export function rowsToTap(found, picture) {
   return [...new Set((far.length ? far : pairs(FIVES)).map(String))].map(p => p.split(',').map(Number))
 }
 
-// A person taps two holes of row `row` that are printed with these numbers. Returns null when they are not that far apart.
+// A person taps two holes of row `row` that are printed with these numbers. Returns null when they are not that far apart,
+// or when the first one lies where this grid has no such row: then the grid lies wrong, and other numbers would not help.
 export function renumber(found, one, two, [n, m] = rowsToTap(found.boardId)[0], frame = null, row = 'a') {
-  const last = found.columns - 1, [u, v] = found.lens.place(one), way = Math.round(found.lens.place(two)[0]) - Math.round(u); if (!way || Math.abs(way) !== Math.abs(m - n)) return null
+  const last = found.columns - 1, [u, v] = found.lens.place(one), [s, t] = found.lens.place(two), way = Math.round(s) - Math.round(u); if (!way || Math.abs(way) !== Math.abs(m - n) || ![ROW_V[row], LAST_V - ROW_V[row]].includes(Math.round(v)) || Math.abs(t - v) > 1.5) return null
   const turned = way * (m - n) < 0, by = n - 1 - (turned ? last - Math.round(u) : Math.round(u)), right = asPrinted(found, { turned, by, wide: (turned === v > LAST_V / 2) === ROW_V[row] > LAST_V / 2, least: Math.max(n, m) }, frame); return right && { ...right, sure: true }
 }
 
@@ -142,11 +158,20 @@ function fitted(found, frame, known) {
 
 // The rails of a long board stand in the middle of it, also where it has a 64th row: there they lie half a hole further
 // on. Is this such a board, when its rows are counted `by` further on? Both rails have to be seen and to agree.
-const showsMore = ({ seen: { rails } }, by = 0) => [rails?.top, rails?.bottom].every(r => { const d = r?.score ? r.phase + r.jump / 2 + by - BOARDS.full64.railStart : 3; return Math.abs(d - 6 * Math.round(d / 6)) < 0.15 })
+const halfOn = (r, by) => { const d = r.phase + r.jump / 2 + by - BOARDS.full64.railStart; return Math.abs(d - 6 * Math.round(d / 6)) < 0.15 }
+const showsMore = ({ seen: { rails } }, by = 0) => [rails?.top, rails?.bottom].every(r => r?.score && halfOn(r, by))
+
+// Some rails step one hole aside in the middle of the board. A photo of one half does not show that step, and there a
+// board of 63 rows looks like one of 64. So where the middle, or one of the rails, is not in view, the row itself has
+// to show holes.
+function hasMore(found, frame, by) {
+  const { seen: { rails }, lens, columns } = found, both = [rails?.top, rails?.bottom].filter(r => r?.score), shown = shownIn(lens, frame), middle = [25, 37].every(u => [-3, LAST_V + 3].some(v => shown(u, v))), at = by ? -1 : columns
+  return both.length > 0 && both.every(r => halfOn(r, by)) && ((both.length > 1 && middle) || rowsSeen(frame, lens, at, at).get(at) > BARE)
+}
 
 // Its 64th row, where the photo shows the place: after the last or before the first. Known numbers stay with their rows.
 function lastRow(found, frame, known) {
-  const { columns, lens, print, sure } = found, by = found.boardId === 'full' ? [0, 1].find(n => showsMore(found, n)) : undefined, shown = shownIn(lens, frame); if (by === undefined || ![0, 5, LAST_V].some(v => shown(by ? -1 : columns, v))) return found
+  const { columns, lens, print, sure } = found, by = found.boardId === 'full' ? [0, 1].find(n => hasMore(found, frame, n)) : undefined, shown = shownIn(lens, frame); if (by === undefined || ![0, 5, LAST_V].some(v => shown(by ? -1 : columns, v))) return found
   const start = by ? foundBy({ ...renamed(found, { turned: false, by }).seen, print: known ? { flipped: false, side: null, ...print, by: (print?.by || 0) - by } : null }, sure) : found; return laidOn(start, frame, 'full64', by, columns - 1 + by) || found
 }
 

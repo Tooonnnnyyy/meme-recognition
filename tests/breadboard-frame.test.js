@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { aroundAdvice, aroundLegs } from '../src/breadboard/photo/frame.js'
+import { aroundAdvice, aroundBoard, aroundLegs } from '../src/breadboard/photo/frame.js'
 import { verdictOf } from '../src/breadboard/core/checkup.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
 import { fitPicture } from '../src/breadboard/photo/film.js'
@@ -18,6 +18,12 @@ test('nothing was marked: it shows where things are plugged in, and if that is n
 test('the answer shows every leg that was marked, and the parts that stick out around them', () => {
   const busy = { x: 100, y: 60, w: 400, h: 300 }, box = aroundLegs(lens, { ...right, ground: null }, busy); for (const hole of Object.values(right).slice(0, 5)) assert.ok(holds(box, hole), hole)
   assert.ok(box.x <= busy.x && box.y <= busy.y && box.x + box.w >= busy.x + busy.w && box.y + box.h >= busy.y + busy.h)
+})
+
+test('whoever compares every hole sees the board as large as the window allows, and nothing beside the photo', () => {
+  const box = aroundBoard(lens, SIZE); for (const hole of ['a1', 'j1', 'a30', 'j30']) assert.ok(holds(box, hole), hole); assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.w <= SIZE[0] && box.y + box.h <= SIZE[1])
+  const far = makeLens({ H: [8, 0, 900, 0, 8, 700, 0, 0, 1], columns: 63, boardId: 'full', rails: null, width: 1600, height: 1200 }), small = aroundBoard(far, [1600, 1200]); assert.ok(small.w < 65 * 8 && small.h < 21 * 8, `${small.w} x ${small.h}`)
+  const cut = makeLens({ H: [30, 0, -300, 0, 30, 100, 0, 0, 1], columns: 63, boardId: 'full', rails: null, width: 800, height: 600 }), part = aroundBoard(cut, [800, 600]); assert.deepEqual([part.x, part.x + part.w], [0, 800])
 })
 
 test('on a long board full of other things only the legs count', () => {
