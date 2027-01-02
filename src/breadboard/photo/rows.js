@@ -2,8 +2,7 @@
 // counted on the board itself.
 import { BOARDS, LAST_V, ROW_V } from '../core/board.js'
 import { toGray } from '../vision/holes.js'
-import { fitHomography } from '../vision/homography.js'
-import { makeLikeness, rowEvidence, settle, shiftGrid, spotsNear } from '../vision/lattice.js'
+import { makeLikeness, prolonged, rowEvidence, settle, shiftGrid, spotsNear } from '../vision/lattice.js'
 import { railFrom } from '../vision/rails.js'
 import { railsBeside } from '../vision/tracker.js'
 import { fitWarp } from '../vision/warp.js'
@@ -204,12 +203,10 @@ function railed(now, frame) {
 // The same grid on a shorter or a longer board: nothing moves, it only ends sooner or later.
 const ending = (found, frame, boardId, sure = found.sure) => withRails(foundBy({ ...found.seen, columns: BOARDS[boardId].columns, boardId }, sure), frame)
 
-// The grid `start` as a board of this kind. Rows first to last lie on their holes and stay there; the
-// others come from the holes that follow them.
+// The grid `start` as a board of this kind. Rows first to last lie on their holes and stay there, as far as the photo
+// shows them; the others come from the holes that follow them.
 function laidOn(start, frame, boardId, first, last) {
-  const { columns } = BOARDS[boardId], { width, height } = frame, own = [...rowsSeen(frame, start.lens, first, last)].filter(([, share]) => share !== null).map(([u]) => u), fine = own.length && settle(frame, start.seen.H, columns, own[own.length >> 1]); if (!fine) return null
-  const holes = [...own.flatMap(u => STRIPS.map(v => [u, v, ...start.lens.at(u, v)])), ...fine.spots.filter(([u]) => u < first || u > last)]
-  const H = fitHomography(holes.map(([u, v]) => [u, v]), holes.map(([, , x, y]) => [x, y])), place = H && fitWarp(H, columns, holes, 0.5); if (!H) return null
-  const next = foundBy({ H, columns, boardId, rails: start.seen.rails, width, height, warp: place?.data ?? null, print: start.print }, start.sure)
-  return own.every(u => [0, LAST_V].every(v => { const [x, y] = start.lens.at(u, v), [p, q] = next.lens.at(u, v); return Math.hypot(x - p, y - q) < 0.3 * start.lens.pitch(u, v) })) ? withRails(next, frame, fine) : null
+  const { columns } = BOARDS[boardId], { width, height } = frame, { lens } = start, shown = shownIn(lens, frame), own = rows(first, last).flatMap(u => STRIPS.filter(v => shown(u, v)).map(v => [u, v, ...lens.at(u, v)])); if (own.length < 40) return null
+  const fine = prolonged(frame, { H: start.seen.H, bend: lens.bend }, own, columns), next = foundBy({ H: fine.H, columns, boardId, rails: start.seen.rails, width, height, warp: fine.place?.data ?? null, print: start.print }, start.sure)
+  return own.every(([u, v, x, y]) => { const [p, q] = next.lens.at(u, v); return Math.hypot(x - p, y - q) < 0.3 * lens.pitch(u, v) }) ? withRails(next, frame, fine) : null
 }

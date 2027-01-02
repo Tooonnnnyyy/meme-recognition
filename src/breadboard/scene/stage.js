@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { getBoard } from '../core/board.js'
-import { makeBoard } from './board.js'
+import { giveBack, makeBoard } from './board.js'
 import { BOARD_HEIGHT, deskOf, spotOf, UNO } from './layout.js'
 import { makePart, makeUno } from './parts.js'
 
@@ -53,7 +53,7 @@ export class Stage {
     this.board = makeBoard({ boardId, rails }); this.desk.add(this.board.group); this.board.sweep(ease(this.xray))
     this.uno?.removeFromParent(); const { uno } = deskOf(boardId, rails); this.uno = makeUno(uno.left, uno.back); this.desk.add(this.uno)
     this.spots = [...getBoard(boardId).holes.map(h => h.id), ...Object.keys(UNO.pins).map(p => `pin:${p}`)].map(id => ({ id, at: this.spot(id) }))
-    this.models.forEach(m => m.group.removeFromParent()); this.models.clear(); this.setParts(this.parts); this.frameDesk()
+    this.models.forEach(m => this.drop(m)); this.models.clear(); this.setParts(this.parts); this.frameDesk()
   }
   spot(id) { const p = spotOf(id, this); return p && V(p.x, p.y, p.z) }
 
@@ -71,7 +71,7 @@ export class Stage {
     for (const [id, m] of this.models) if (!alive.has(id)) { this.drop(m); this.models.delete(id) }
   }
   make(part) { return makePart(part, part.ends.map(e => this.spot(e))) }
-  drop(model) { model.group.removeFromParent(); model.group.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose() } }) }
+  drop(model) { model.group.removeFromParent(); model.group.traverse(giveBack) }
 
   // lamps: { id: 0..1 }, pressed: [ids], flows: [{ legs: [{ part, from, to }], stopsAt }], fix: { from, to }, nets: [clips in use]
   setState({ lamps = {}, pressed = [], flows = [], fix = null, nets = [] }) {
@@ -219,6 +219,8 @@ export class Stage {
     this.running = false; cancelAnimationFrame(this.handle); const c = this.canvas
     c.removeEventListener('pointerdown', this.on.pointerdown, { capture: true }); c.removeEventListener('pointermove', this.on.pointermove); c.removeEventListener('pointerup', this.on.pointerup); c.removeEventListener('pointercancel', this.on.pointerup)
     // The controls look for the page through their canvas. That has left the page by now, and what still listens keeps the whole view in memory.
-    this.controls.dispose(); this.root.removeEventListener('keydown', this.controls._interceptControlDown, { capture: true }); this.board?.dispose(); this.renderer.dispose()
+    this.controls.dispose(); this.root.removeEventListener('keydown', this.controls._interceptControlDown, { capture: true })
+    // Some shapes and pictures are the same in all views, so what is on the desk goes as well, not just the board.
+    this.board?.dispose(); this.scene.traverse(giveBack); this.renderer.dispose()
   }
 }

@@ -59,6 +59,9 @@ const SPINE = new THREE.BoxGeometry(0.16, 0.1, 4.7).translate(0, -0.72, 0), SPIN
 const BAR = new THREE.BoxGeometry(0.56, 0.3, 5).translate(0, -0.8, 0), BAR_ALONG = new THREE.BoxGeometry(1, 0.3, 0.56).translate(0, -0.8, 0)
 const SHARED = new Set([STRIP, ALONG, SPINE, SPINE_ALONG, BAR, BAR_ALONG])
 
+// Shape, colour and pictures of one thing. A renderer holds on to each of them until it hears that it is gone.
+export const giveBack = o => { o.geometry?.dispose(); for (const m of [o.material].flat().filter(Boolean)) { m.map?.dispose(); m.normalMap?.dispose(); m.dispose() } }
+
 // glass: only what the X-ray shows, for a board whose plastic is in a photo.
 export function makeBoard({ boardId = 'half', rails = null, glass: only = false, called = null }) {
   const group = new THREE.Group(), { board } = deskOf(boardId, rails), depth = board.front - board.back
@@ -96,6 +99,6 @@ export function makeBoard({ boardId = 'half', rails = null, glass: only = false,
   sweep(0)
   const glow = (net, color) => { const out = new THREE.Group(); for (const p of places.get(net) || []) { for (const [geometry, opacity, x, long] of p.rail ? [[BAR_ALONG, 0.95, (p.from + p.to) / 2, p.to - p.from], [ALONG, 0.5, p.x, 1.04]] : [[BAR, 0.95, p.x, 1.04], [STRIP, 0.5, p.x, 1.04]]) { const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); m.position.set(x, 0, p.z); m.scale.set(long, 1, 1.01); m.renderOrder = 3; out.add(m) } } return out }
   // The shared shapes too: every renderer that has drawn one waits to hear that it is gone. Another board that is still there uploads it again.
-  const dispose = () => { SHARED.forEach(g => g.dispose()); group.traverse(o => { o.geometry?.dispose(); for (const m of [o.material].flat().filter(Boolean)) { m.map?.dispose(); m.normalMap?.dispose(); m.dispose() } }) }
+  const dispose = () => { SHARED.forEach(g => g.dispose()); group.traverse(giveBack) }
   return { group, sweep, glow, places, dispose, size: board }
 }

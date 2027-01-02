@@ -10,7 +10,7 @@ import { findInPhoto, foundBy, renamed } from '../src/breadboard/photo/read.js'
 import { numbered } from '../src/breadboard/photo/job.js'
 import { BOARDS, getBoard } from '../src/breadboard/core/board.js'
 import { fitHomography, invert } from '../src/breadboard/vision/homography.js'
-import { slideColumns, spotsNear, turnAround } from '../src/breadboard/vision/lattice.js'
+import { prolonged, settle, slideColumns, spotsNear, turnAround } from '../src/breadboard/vision/lattice.js'
 import { bent, drawBoard, view } from './helpers/draw-board.js'
 
 const { asPrinted, between, byTwoTaps, holeToAsk, otherToAsk, renumber, resized, rowsSeen, rowsToTap } = rowsOf
@@ -41,6 +41,36 @@ test('a longer grid keeps to the holes behind a covered stretch and through a be
     const H = view({ ...size, boardId: 'full', pitch: 20, tilt: 0.45 }), frame = drawBoard({ ...size, boardId: 'full', H, bend, covered: (u, v) => u > 37 && u < 50 && v > 3 }), long = resized(firstThirty(frame, H, bend), frame, true); assert.equal(long.boardId, 'full')
     for (const [id, u, v] of [['a3', 2, 11], ['j40', 39, 0], ['a55', 54, 11], ['j61', 60, 0]]) { const d = off(long.lens.hole(id), lensed(H, u, v, bend)) / long.lens.pitch(u, v); assert.ok(d < 0.3, `${id}, bend ${bend}: ${d.toFixed(2)} holes off`) }
   }
+})
+
+// How far the worst hole in view lies beside its place, in holes.
+const worst = (found, place, { width, height }) => { let most = [0]; for (let u = 0; u < found.columns; u++) for (const v of [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]) { const p = place(u, v), d = off(found.lens.at(u, v), p) / found.lens.pitch(u, v); if (p[0] > 12 && p[1] > 12 && p[0] < width - 12 && p[1] < height - 12 && d > most[0]) most = [d, u, v] } return most.map(x => +x.toFixed(2)) }
+
+test('a longer grid follows the holes to its end where parts leave only two of each row open, bent lens included', () => {
+  // Rows 1 to 35 are open. A flat grid laid on them alone would lie whole rows off at the other end.
+  for (const [bend, open] of [[0.05, [1, 10]], [0.05, [0, 4]], [0.07, [3, 8]]]) {
+    const H = view({ ...size, boardId: 'full', pitch: 20, tilt: -0.2 }), covered = (u, v) => Math.round(u) > 34 && v > -0.6 && v < 11.6 && !open.includes(Math.round(v)), frame = drawBoard({ ...size, boardId: 'full', H, bend, covered })
+    const own = Array.from({ length: 30 }, (_, u) => [0, 4, 7, 11].map(v => [u, v])).flat(), near = settle(frame, fitHomography(own, own.map(([u, v]) => lensed(H, u, v, bend))), 30), first = foundBy({ H: near.H, columns: 30, boardId: 'half', rails: null, ...size, warp: near.place.data }, true)
+    const long = resized(first, frame, true); assert.equal(long.boardId, 'full'); const [d, u, v] = worst(long, (u, v) => lensed(H, u, v, bend), size); assert.ok(d < 0.3, `bend ${bend}, lines ${open} open: ${d} holes off at ${u},${v}`)
+  }
+})
+
+test('dots on a part over the last rows do not lead the grid away', () => {
+  // A plate with dark dots all over it, as big as holes but in no order, lies on rows 17 to 30.
+  const H = view({ ...size, pitch: 24, tilt: 0.1 }), lines = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11], own = Array.from({ length: 16 }, (_, u) => lines.map(v => [u, v, ...at(H, u, v)])).flat()
+  for (const seed of [1, 2, 5, 23]) {
+    const some = (i, j) => ((Math.imul(i * 73856093 ^ j * 19349663 ^ seed * 83492791, 2654435761) >>> 0) % 1000) / 1000
+    const dot = (u, v) => { for (let i = Math.floor(u) - 1; i <= u + 1; i++) for (let j = Math.floor(v) - 1; j <= v + 1; j++) if (some(i, j) < 0.4 && Math.hypot(u - i - some(i + 99, j), v - j - some(i, j + 99)) < 0.24) return true; return false }
+    const frame = drawBoard({ ...size, H, covered: (u, v) => u > 15.5 && u < 29.6 && v > -0.6 && v < 11.6 && (dot(u, v) ? [45, 45, 48] : [214, 208, 190]) }), long = prolonged(frame, { H, bend: (u, v) => [u, v] }, own, 30)
+    const [d, u, v] = worst(foundBy({ H: long.H, columns: 30, boardId: 'half', rails: null, ...size, warp: long.place?.data ?? null }, true), (u, v) => at(H, u, v), size); assert.ok(d < 0.3, `dots ${seed}: ${d} holes off at ${u},${v}`)
+  }
+})
+
+test('rows of which the photo shows only a hole or two keep their places when they get other numbers', () => {
+  // Rows f to j lie outside the photo, and a little askew: towards row 1 less and less of the other half is in view.
+  const big = { width: 1400, height: 800 }, bend = 0.03, H = view({ ...big, boardId: 'full', pitch: 21, angle: 0.12 }), { data } = drawBoard({ ...big, boardId: 'full', H, bend }), from = 400, frame = { width: 1400, height: 400, data: data.slice(from * 1400 * 4) }
+  const place = (u, v) => { const [x, y] = bent(...at(H, u, v), bend, big.width, big.height); return [x, y - from] }, up = H.map((h, k) => (k > 2 && k < 6 ? h - from * H[k + 3] : h)), { H: M, place: lens } = settle(frame, up, 63), found = foundBy({ H: M, columns: 63, boardId: 'full', rails: null, width: 1400, height: 400, warp: lens.data }, true); assert.ok(worst(found, place, frame)[0] < 0.1)
+  const right = asPrinted(renamed(found, { turned: false, by: -1 }), { turned: false, by: 1, wide: false }, frame); assert.ok(right); const [d, u, v] = worst(right, place, frame); assert.ok(d < 0.1, `${d} holes off at ${u},${v}`)
 })
 
 test('only rows that are in the photo have to agree before a grid gets longer', () => {

@@ -50,7 +50,7 @@ test('the sheet may grow or shrink while a hand holds a leg: the picture makes r
 function page() { const ears = []; return { ears, addEventListener: (k, f) => ears.push([k, f]), removeEventListener: (k, f) => { const n = ears.findIndex(e => e[0] === k && e[1] === f); if (n >= 0) ears.splice(n, 1) } } }
 
 test('a closed 3D view leaves nobody listening on the page, also when its canvas is gone by then', () => {
-  const root = page(), canvas = Object.assign(page(), { style: {}, clientHeight: 600, getRootNode: () => root }), stage = Object.assign(Object.create(Stage.prototype), { canvas, root, on: {}, handle: 0, renderer: { dispose() {} } })
+  const root = page(), canvas = Object.assign(page(), { style: {}, clientHeight: 600, getRootNode: () => root }), stage = Object.assign(Object.create(Stage.prototype), { canvas, root, on: {}, handle: 0, scene: new THREE.Scene(), renderer: { dispose() {} } })
   stage.controls = new OrbitControls(new THREE.PerspectiveCamera(), canvas); assert.equal(root.ears.length, 1, 'the controls wait for the Ctrl key'); const before = globalThis.cancelAnimationFrame; globalThis.cancelAnimationFrame = () => {}
   try { canvas.getRootNode = () => canvas; stage.dispose() } finally { globalThis.cancelAnimationFrame = before }
   assert.deepEqual(root.ears, []); assert.deepEqual(canvas.ears, [])
@@ -62,6 +62,15 @@ test('what all boards share is given back as well when one is closed', () => {
     const board = makeBoard({ boardId: 'half' }), shapes = new Set(), freed = new Set(), all = root => root.traverse(o => { if (o.geometry) shapes.add(o.geometry) }); all(board.group); all(board.glow('bottom:5', '#fff')); all(board.glow('rail:T+', '#fff')); assert.ok(shapes.size > 6)
     shapes.forEach(s => s.addEventListener('dispose', () => freed.add(s))); board.dispose(); assert.equal([...shapes].filter(s => !freed.has(s)).length, 0, 'a renderer holds on to every shape until it hears that it is gone')
   } finally { globalThis.document = before }
+})
+
+test('the halo of a lamp, one picture for all views, is given back when a view is closed', () => {
+  const pen = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => pen), set: (o, k, v) => { o[k] = v; return true } }), before = [globalThis.document, globalThis.cancelAnimationFrame]; globalThis.document = { createElement: () => ({ getContext: () => pen }) }; globalThis.cancelAnimationFrame = () => {}
+  try {
+    const stage = Object.assign(Object.create(Stage.prototype), { canvas: page(), root: page(), on: {}, controls: { dispose() {} }, renderer: { dispose() {} }, scene: new THREE.Scene(), boardId: 'half' }), held = new Set()
+    stage.scene.add(stage.make({ id: 'lamp', type: 'led', color: 'red', ends: ['f27', 'f25'] }).group); stage.scene.traverse(o => { for (const x of [o.geometry, o.material, o.material?.map]) if (x) { held.add(x); x.addEventListener('dispose', () => held.delete(x)) } })
+    assert.ok([...held].some(x => x.isTexture)); stage.dispose(); assert.deepEqual([...held].map(x => x.type), [], 'a renderer holds on to each of them until it hears that it is gone')
+  } finally { [globalThis.document, globalThis.cancelAnimationFrame] = before }
 })
 
 test('behind another page nothing is drawn', () => {

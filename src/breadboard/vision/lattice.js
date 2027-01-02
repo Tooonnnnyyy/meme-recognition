@@ -258,18 +258,61 @@ export function rowsBetween(frame, H, corners) {
   const [a, b, c, d] = corners.map(rowAt), first = Math.round((a + b) / 2); return { H: slideColumns(way.H, first), columns: Math.round((c + d) / 2) - first + 1 }
 }
 
-// Now that the whole board is known, use every hole of it, the big near ones as well.
+// Beyond the rows that are known a grid is only a guess: a lens can carry the end of a long board more than a row off it.
+// So from row `from` on towards one end (d: 1 or -1) each row is sought where the last ones lay, even if parts leave only a
+// hole or two of it open. Dots on a part or on the table lead astray. So the way counts only if it meets clearly more holes
+// than the grid does as it lies, and if they lie on it in line, not just near it. Gives the last row with a hole, and the
+// holes: every row weighs alike, or the full rows would pull the others off.
+const NEAR = 0.3, EMPTY = 7, MORE = 6, LINE = 0.15, NEAT = 0.75        // in holes; rows without any; holes; in holes; share of them
+function goOn(H, columns, points, bend, from, d) {
+  const back = invert(H), lines = Object.values(ROW_V), at = new Map(), way = []; let du = 0, dv = 0, su = 0, sv = 0, empty = 0, on = 0, off = 0, neat = 0
+  for (const p of points) {
+    const [s, t] = apply(back, p.x, p.y); let a = s, b = t; for (let k = 0; k < 4; k++) { const [x, y] = bend(a, b); a += s - x; b += t - y }
+    const u = Math.round(a); if (!at.has(u)) at.set(u, []); at.get(u).push({ p, a, b })
+  }
+  const row = (u, du, dv) => lines.flatMap(v => {
+    let best = null; for (const k of [-1, 0, 1]) for (const { p, a, b } of at.get(Math.round(u + du) + k) || []) { const e = Math.hypot(a - u - du, b - v - dv); if (e < (best?.e ?? NEAR)) best = { e, v, p, du: a - u - du, dv: b - v - dv } }
+    return best || []
+  })
+  for (let u = from + d; u >= 0 && u < columns && empty < EMPTY; u += d) {
+    du += su; dv += sv; const here = row(u, du, dv), mean = k => here.reduce((sum, s) => sum + s[k], 0) / (here.length + 1.5)
+    const a = mean('du'), b = mean('dv'); du += a; dv += b
+    if (here.length) { su += a / 4; sv += b / 4; empty = 0 } else { su *= 0.9; sv *= 0.9; empty++ }
+    if (Math.hypot(du, dv) > 0.2) { on += here.length; off += row(u, 0, 0).length; neat += here.filter(s => Math.hypot(s.du - a, s.dv - b) < LINE).length }
+    way.push({ u, here })
+  }
+  if (on < off + MORE || on < off * 1.5 || neat < on * NEAT) return null
+  return { to: way.findLast(r => r.here.length).u, spots: way.flatMap(({ u, here }) => here.flatMap(({ v, p }) => Array(Math.max(1, Math.min(4, Math.round(8 / here.length)))).fill([u, v, p.x, p.y]))) }
+}
+
+// Now that the whole board is known, use every hole of it, the big near ones as well. walked: the holes that were followed;
+// own: those of some rows, if their places are settled; ways: where it goes on from there to both ends, see goOn.
 function polish(found, w, h, finder) {
-  const { columns } = found, ends = boardSteps(found.H, columns, w, h); if (ends) found.points = finder.fitting(found.H, ...ends)
+  const { columns, own } = found, steps = boardSteps(found.H, columns, w, h); if (steps) found.points = finder.fitting(found.H, ...steps)
   // A bent lens moves the ends of a long board by more than half a hole. The bend learnt from the spots so far finds the next ones.
-  let bend = found.walked && fitWarp(found.H, columns, found.walked, 0.9)
+  const walked = found.walked || [], rows = walked.map(s => s[0]), ways = [Math.min(...rows), Math.max(...rows)].map((from, k) => ({ from, d: k ? 1 : -1, way: found.ways?.[k] })), fixed = new Set(own?.map(s => s[0])); let bend = rows.length > 0 && fitWarp(found.H, columns, walked, 0.9)
   for (const reach of [0.4, 0.34, 0.28]) {
-    const spots = matchSpots(found.H, columns, found.points, reach, bend), H = spots.length > 40 && fitHomography(spots.map(s => [s[0], s[1]]), spots.map(s => [s[2], s[3]]))
-    if (!H) break
+    let spots = matchSpots(found.H, columns, found.points, reach, bend); if (own) spots = [...own, ...spots.filter(([u]) => !fixed.has(u))]
+    if (bend) for (const side of ways) { const { from, d } = side, way = side.way = goOn(found.H, columns, found.points, bend, from, d) || side.way; if (way) spots = [...spots.filter(([u]) => (u - from) * d <= 0 || (u - way.to) * d > 0), ...way.spots] }
+    const H = spots.length > 40 && fitHomography(spots.map(s => [s[0], s[1]]), spots.map(s => [s[2], s[3]])); if (!H) break
     found.H = H; bend = fitWarp(H, columns, spots, 0.9)
   }
   found.spots = matchSpots(found.H, columns, found.points, 0.34, bend); found.place = bend
   return found
+}
+
+// Some rows of a board are settled, with the place of every hole (own: u, v, x, y), on a grid H with a bend. From there it
+// is followed to both ends of a board of so many columns.
+export function prolonged(frame, { H, bend }, own, columns) {
+  const { width: w, height: h } = frame, finder = spotFinder(frame), known = own.map(s => s[0]), lo = Math.min(...known), hi = Math.max(...known), sides = [[lo, -1], [hi, 1]]
+  const step = pitchAt(H, (lo + hi) / 2, LAST_V / 2), points = finder.fitting(H, ...(boardSteps(H, columns, w, h) || [step, step]))
+  let ways = sides.map(([from, d]) => goOn(H, columns, points, bend, from, d))
+  if (!ways.some(Boolean)) {
+    // No way with a hole here and there: then a whole stretch may be covered, and the holes go on behind it.
+    const behind = followStrip(H, points, own.map(([u, v, x, y]) => ({ u, v, p: { x, y } }))).known.map(({ u, v, p }) => [u, v, p.x, p.y]).filter(([u]) => u >= 0 && u < columns)
+    ways = sides.map(([from, d]) => { const spots = behind.filter(([u]) => (u - from) * d > 0); return spots.length ? { to: d * Math.max(...spots.map(([u]) => u * d)), spots } : null })
+  }
+  return { ...polish({ H, columns, points, own, walked: own, ways }, w, h, finder), gray: finder.gray }
 }
 
 // Pixels from one hole to the next around (u, v).
@@ -447,7 +490,8 @@ function inStep(places) { let c = 0, s = 0; for (const x of places) { c += Math.
 // Follow the strip column by column, starting where the holes are seen best. Parts often
 // cover a band across the middle and a lens bends the board a little, so the place of the
 // next columns is judged from the columns just before them, not from one stiff grid.
-function followStrip(H, points) {
+// from: holes that are known already; otherwise it begins where most lie side by side.
+function followStrip(H, points, from = null) {
   const rows = new Set(Object.values(ROW_V))
   const fit = list => list.length > 30 && fitHomography(list.map(s => [s.u, s.v]), list.map(s => [s.p.x, s.p.y]))
   const place = M => { const inverse = invert(M); return inverse ? points.map(p => { const [a, b] = apply(inverse, p.x, p.y); return { p, a, b } }) : [] }
@@ -460,7 +504,7 @@ function followStrip(H, points) {
   const all = take(place(H), -140, 140, 0.15), count = new Map(), wide = 10; for (const s of all) count.set(s.u, (count.get(s.u) || 0) + 1)
   let start = 0, most = 0
   for (const u of count.keys()) { let n = 0; for (let k = 0; k < wide; k++) n += count.get(u + k) || 0; if (n > most) { most = n; start = u } }
-  const known = all.filter(s => s.u >= start && s.u < start + wide)
+  const known = from ? [...from] : all.filter(s => s.u >= start && s.u < start + wide)
   if (known.length < 40) return { H, known: all }
   for (const d of [1, -1]) {
     let edge = d * Math.max(...known.map(s => d * s.u)), gap = 0, placed = null

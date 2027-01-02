@@ -46,7 +46,19 @@ So far it checks one circuit: one LED, one resistor, two wires to an Arduino. Wh
 All photos below were found on the web; none is in this repository and none was used for training. They were decoded by
 Chromium, as the page does it.
 
-**Ten photos labelled by hand.** The program finds all ten boards. On one it cannot read the row numbers and asks.
+**The exam: forty photos with a board and eight without.** Two AI agents collected and labelled them, and nobody who worked
+on the program saw them. The finished program read them once. (By mistake a text search of a reviewer had run over the
+label files before; it showed nothing of them.)
+
+| What the page does | Photos |
+| --- | --- |
+| It is sure | 24. On 22 all that was labelled is right: rings, names, rails and their colours. On one the holes in a far corner go by the number of their neighbour; on one twelve rows beside a module are missing, and the letters are those of the other end (see below) |
+| It asks "Do the dots fit?" | 5. On four they do, on one some rows are missing at the end |
+| It finds nothing and asks for the four corners | 11. Nine of them are steep, blurred or very small |
+| It takes a picture without a board for one | 0 of 8 |
+
+**Ten photos labelled by hand**, looked at many times while the program was built. The program finds all ten boards. On one
+it cannot read the row numbers and asks.
 
 | Question | Result |
 | --- | --- |
@@ -54,12 +66,9 @@ Chromium, as the page does it.
 | Right marks that the second look questioned | 1 of 172. In the photo that hole is empty, so the label is probably wrong |
 | Marks one row off that the second look noticed | 162 of 272 (60%), 161 times with the right hole named |
 
-**Sixty photos nobody had looked at before**, 43 with a board and 17 without. At that time the program found 36 boards and
-was sure of 27: 20 of these had every hole right, 6 missed or added rows at one end, 1 was wrong; rails included, 15 of the
-27 were right in everything. It was sure of no picture without a board. What went wrong there was then repaired, so the
-numbers of today are no fair test any more: on the same photos it now finds 38 boards and is sure of 34.
-
-Those 34 were then looked at enlarged by a second AI agent that had not built the page:
+**Sixty more photos**, 43 with a board. When the program saw them first it was sure of 27 boards and had every hole right on
+20. They were then used to repair it, so the numbers of today are no fair test: it is sure of 34. A second AI agent that had
+not built the page looked at those 34 enlarged:
 
 | What the page shows on the 34 photos | Agrees with the photo |
 | --- | --- |
@@ -68,12 +77,13 @@ Those 34 were then looked at enlarged by a second AI agent that had not built th
 | Rails it draws, out of 64 that are there | 58 of 58 |
 | Colours of the rails it names | 49 of 49 |
 
+**Half a board in the picture.** From 60 of all these photos 614 pieces were cut, turned a little, that show only one half of
+the board and one rail. The program was sure of 255 and read the numbers on 250. On the 235 of them whose boards have one set
+of numbers, 58,324 holes got the name they have in the whole photo and none got another; 41 at the edge of the picture were
+missed and 5 made up.
+
 **Changed copies of such photos**: turned, dark, blurred, small and so on, the program was sure of 210 of 220, and one of
 the 210 was wrong. Seen from the side, 66 views: sure of 65, none wrong. Of 81 more pictures without a board it was sure of none.
-
-**Older photos**, looked at many times while the program was built: 39 of 46 boards found (the other seven show the back of
-a board, a ribbon of wires, a perforated board or are thumbnails), 0 of 21 pictures without a board taken for one. At
-least 12 of the 46 come from one tutorial series, and ten are the labelled ones again.
 
 Where the program is not sure, the page asks whether the dots fit; where it finds nothing, it asks for the four corners.
 
@@ -95,6 +105,10 @@ wrong code.
 
 On a crowded board the last part of a wire's line can follow a neighbour. The advice does not depend on it: that is worked
 out from the six holes alone.
+
+Boards with two sets of numbers carry their letters twice as well, once at each end and the other way round. So every hole
+has two printed names there. The page takes one for the whole photo; where only one end or one half of such a board is in the
+picture, that can be the one that is out of sight. The rings and the metal strips are right all the same.
 
 Where an end of the board is hidden and no row number can be read, the page may count a few rows too many there: 4 times in 176
 pictures with an end or the middle cut off or covered. The metal strips under the real holes are still right. Of the 43 boards
