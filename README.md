@@ -17,6 +17,7 @@
 | Study report (many files) | https://tooonnnnyyy.github.io/meme-recognition/research.html#report |
 | Figma study setup (link-based) | https://tooonnnnyyy.github.io/meme-recognition/research.html#setup |
 | Gesture Meme Studio | https://tooonnnnyyy.github.io/meme-recognition/ |
+| One Hole Off (find the wiring mistake on a breadboard photo) | https://tooonnnnyyy.github.io/meme-recognition/breadboard.html, [docs/one-hole-off.md](docs/one-hole-off.md) |
 | Figma prototype kit (practice prototype, Lab UI, components; owner's Figma team, ask for access) | https://www.figma.com/design/6SMUW9DjvtgLiGc8FjVY3C |
 | Usability Lab guide | [docs/usability-lab.md](docs/usability-lab.md) |
 | Usability Copilot details (signals, session file, own prototypes) | [docs/usability-copilot.md](docs/usability-copilot.md) |

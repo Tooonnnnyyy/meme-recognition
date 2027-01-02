@@ -1,0 +1,30 @@
+// Pictures -> evenly lit sheets + the right answer per cell, through the same code the app runs.
+// node sheets.mjs picturesDir outDir part parts
+import fs from 'node:fs'
+import { loadScene } from './degrade.mjs'
+const V = new URL('../../src/breadboard/vision/', import.meta.url).href
+const { findBoard } = await import(V + 'lattice.js'); const { fitWarp } = await import(V + 'warp.js'); const { apply } = await import(V + 'homography.js'); const { cutSheet, sheetFeatures, stripSheet, railSheet, PX } = await import(V + 'sheets.js')
+const [dir, out, part = '0', parts = '1', limit = '1e9'] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true })
+const CLS = { jumper: 1, flat: 2, resistor: 3, led: 4, button: 5, ic: 6, module: 6, cap: 6 }; const COLS = 32
+const names = fs.readdirSync(dir).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).sort().slice(0, +limit).filter((_, i) => i % +parts === +part)
+const S = [], SL = [], RA = [], RL = []; const stat = { frames: 0, missed: 0, badColumns: 0, err: [], errW: [], ms: 0, wrongKind: 0 }
+const q8 = f => { const o = new Int8Array(f.length); for (let i = 0; i < f.length; i++) o[i] = Math.round(f[i] * 127); return o }
+function push(feat, W, rows, cols, labels, X, L) { for (let c0 = 0; c0 < cols; c0 += COLS) { const from = Math.max(0, Math.min(c0, cols - COLS)); const o = new Int8Array(COLS * PX * rows * PX * 4), l = new Int8Array(COLS * rows).fill(-1); for (let y = 0; y < rows * PX; y++) for (let x = 0; x < COLS * PX; x++) { const sx = from * PX + x; if (sx >= W) continue; for (let c = 0; c < 4; c++) o[(y * COLS * PX + x) * 4 + c] = feat[(y * W + sx) * 4 + c] } for (let j = 0; j < rows; j++) for (let i = 0; i < COLS; i++) if (from + i < cols) l[j * COLS + i] = labels[j * cols + from + i]; X.push(Buffer.from(o.buffer)); L.push(Buffer.from(l.buffer)); if (cols <= COLS) break } }
+for (const name of names) {
+  const { truth, frames } = loadScene(`${dir}/${name}`); const cls = new Map(); for (const p of truth.parts) for (const e of p.ends) if (e) cls.set(e, CLS[p.type]); const holes = truth.holes.map(([id, u, v], k) => ({ id, u, v, k, c: cls.get(id) || 0 }))
+  for (const fr of frames) {
+    stat.frames++; const t0 = performance.now(); const b = findBoard(fr); stat.ms += performance.now() - t0; if (!b) { stat.missed++; continue }
+    if (b.boardId !== truth.kind) stat.wrongKind++
+    // match detected lattice cells to true holes by picture distance
+    const grid = new Map(); holes.forEach(h => { const [x, y] = fr.xy[h.k]; const key = Math.round(x / 24) * 4096 + Math.round(y / 24); if (!grid.has(key)) grid.set(key, []); grid.get(key).push([x, y, h]) })
+    const nearest = (x, y) => { let best = null, bd = 1e9; const gx = Math.round(x / 24), gy = Math.round(y / 24); for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) for (const [X, Y, h] of grid.get((gx + a) * 4096 + gy + c) || []) { const d = Math.hypot(X - x, Y - y); if (d < bd) { bd = d; best = h } } return [best, bd] }
+    const warp = fitWarp(b.H, b.columns, b.spots); const where = (u, v) => apply(b.H, ...(warp ? warp(u, v) : [u, v]))
+    let hit = 0, tot = 0; const label = (sheet, kind) => { const L = new Int8Array(sheet.cols * sheet.rows).fill(-1); for (let j = 0; j < sheet.rows; j++) for (let i = 0; i < sheet.cols; i++) { const u = sheet.u0 + i, v = sheet.v0 + j; const [x, y] = where(u, v); if (x < 4 || y < 4 || x > fr.width - 4 || y > fr.height - 4) continue; const [x2, y2] = where(u + 1, v), [x3, y3] = where(u, v + 1); const pitch = Math.sqrt(Math.abs((x2 - x) * (y3 - y) - (y2 - y) * (x3 - x))); const [h, d] = nearest(x, y); if (!h || d > pitch * 0.62) { if (kind === 'strip') L[j * sheet.cols + i] = 0; continue } if (d > pitch * 0.38 || (kind === 'rail') !== h.id.startsWith('R') || fr.hidden.has(h.k)) continue; tot++; if (d < pitch * 0.2) hit++; stat.err.push(d / pitch); L[j * sheet.cols + i] = h.c } return L }
+    const strip = stripSheet(b.columns), L = label(strip, 'strip'); if (tot < 60 || hit / tot < 0.6) { stat.badColumns++; continue }
+    const cut = cutSheet(fr, b.H, strip, warp); push(q8(sheetFeatures(cut)), cut.width, strip.rows, strip.cols, L, S, SL)
+    if (truth.rails.length) { const inv = (x, y) => { let bu = 0, bv = 0; /* solve where(u,v)=(x,y) */ for (let k = 0; k < 12; k++) { const [a, c] = where(bu, bv), [a1, c1] = where(bu + .5, bv), [a2, c2] = where(bu, bv + .5); const A = (a1 - a) * 2, B = (a2 - a) * 2, C = (c1 - c) * 2, D = (c2 - c) * 2, det = A * D - B * C; bu += (D * (x - a) - B * (y - c)) / det; bv += (-C * (x - a) + A * (y - c)) / det } return [bu, bv] }
+      for (const pair of [[0, 1], [2, 3]]) { const some = holes.filter(h => h.id.startsWith(`R${pair[0]}:`) || h.id.startsWith(`R${pair[1]}:`)).map(h => [h, ...inv(...fr.xy[h.k])]).filter(([h]) => { const [x, y] = fr.xy[h.k]; return x > 10 && y > 10 && x < fr.width - 10 && y < fr.height - 10 }); if (some.length < 12) continue; const vs = some.map(s => s[2]).sort((a, c) => a - c); const v0 = vs[Math.floor(vs.length * .25)]; const fr1 = some.map(s => { const a = s[1] * 6.28319; return [Math.cos(a), Math.sin(a)] }).reduce((a, c) => [a[0] + c[0], a[1] + c[1]], [0, 0]); const phase = (Math.atan2(fr1[1], fr1[0]) / 6.28319 + 1) % 1; const sh = railSheet(b.columns, phase, v0); const RLb = label(sh, 'rail'); const rc = cutSheet(fr, b.H, sh, warp); push(q8(sheetFeatures(rc)), rc.width, sh.rows, sh.cols, RLb, RA, RL) } }
+  }
+}
+const pre = `${out}/p${part}`; fs.writeFileSync(pre + '.strip', Buffer.concat(S)); fs.writeFileSync(pre + '.stripl', Buffer.concat(SL)); fs.writeFileSync(pre + '.rail', Buffer.concat(RA)); fs.writeFileSync(pre + '.raill', Buffer.concat(RL))
+const e = stat.err.sort((a, b) => a - b); console.log(`part ${part}: frames ${stat.frames} not found ${stat.missed} misfit ${stat.badColumns} wrong length ${stat.wrongKind} | hole position error (pitch) median ${e[e.length >> 1]?.toFixed(3)} p95 ${e[Math.floor(e.length * .95)]?.toFixed(3)} p99 ${e[Math.floor(e.length * .99)]?.toFixed(3)} | find ${(stat.ms / stat.frames).toFixed(0)}ms | strips ${S.length} rails ${RA.length}`)
