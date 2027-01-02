@@ -4,7 +4,7 @@ html, body, #root { height: 100%; }
 body { background: var(--mat); color: var(--ink); font: 400 17px/1.5 "Atkinson Hyperlegible Next Variable", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif; overflow: hidden; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
-.desk { position: fixed; inset: 0; }
+.desk { position: fixed; inset: 0; touch-action: manipulation; }
 .stage, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage canvas { touch-action: none; }
 .no-3d { position: absolute; left: 24px; top: 84px; max-width: 30em; color: #fff; }
@@ -87,7 +87,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .lifted { position: absolute; inset: 0; background: var(--night); opacity: 0; transition: opacity .2s; cursor: grab; } .lifted.on { opacity: 1; } .lifted:active { cursor: grabbing; }
 .lifted canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 .tag.end { background: rgba(9, 24, 40, .84); color: #ffdf95; font-size: 15px; }
-.turn, .peek { position: absolute; right: 0; bottom: 0; z-index: 2; min-width: 74px; height: 58px; padding: 0 16px; border: 0; background: var(--paper); font-size: 20px; line-height: 1; font-weight: 760; } :is(.turn, .peek):focus-visible { outline: 4px solid var(--amber); outline-offset: -4px; } @media (hover: hover) { :is(.turn, .peek):hover { background: var(--amber); } }
+.turn, .peeks { position: absolute; right: 0; bottom: 0; z-index: 2; } .peeks { display: flex; gap: 2px; } .turn, .peek { min-width: 74px; height: 58px; padding: 0 16px; border: 0; background: var(--paper); font-size: 20px; line-height: 1; font-weight: 760; } :is(.turn, .peek):focus-visible { outline: 4px solid var(--amber); outline-offset: -4px; } @media (hover: hover) { :is(.turn, .peek):hover { background: var(--amber); } }
 .glass { position: absolute; left: 0; top: 0; width: 200px; height: 200px; border-radius: 50%; overflow: hidden; pointer-events: none; visibility: hidden; box-shadow: 0 0 0 4px #fff, 0 10px 30px rgba(4, 14, 24, .55); }
 .glass.on { visibility: visible; }
 .glass canvas { width: 100%; height: 100%; display: block; }

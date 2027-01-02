@@ -75,8 +75,8 @@ test('the renamed board is plain data and puts every hole where it was, bent len
 
 test('what the page hears about a photo: where the board is under its printed names, its parts, and the legs', () => {
   const size = { width: 1400, height: 620, boardId: 'full' }, H = view({ ...size, pitch: 30, dx: -120 }), frame = drawBoard({ ...size, H, numbers: tall }), news = []
-  readPhoto([frame], n => news.push(n)); assert.deepEqual(news.map(n => Object.keys(n)[0]), ['found', 'cut', 'odds'])
-  const [{ found, named }, { cut }, { odds }] = news; assert.equal(named, true); assert.ok(cut.length === 1400 * 620 * 4)
+  readPhoto([frame], n => news.push(n)); assert.deepEqual(news.map(n => Object.keys(n)[0]), ['found', 'cut', 'odds', 'module'])
+  const [{ found, named }, { cut }, { odds }, { module }] = news; assert.equal(named, true); assert.equal(module, null, 'nothing stands on it'); assert.ok(cut.length === 1400 * 620 * 4)
   // Row 1 lies outside the picture, so nothing can be said about it under its right name.
   const right = foundBy(JSON.parse(JSON.stringify(found.seen)), found.sure), [x] = right.lens.hole('e1'); assert.ok(x < 0); assert.equal(odds.e1 ?? null, null); assert.ok(Object.keys(odds).length > 200)
   const z = H[6] * 34 + H[8], [p, q] = right.lens.hole('j35'); assert.ok(Math.hypot(p - (H[0] * 34 + H[2]) / z, q - (H[3] * 34 + H[5]) / z) < 4)

@@ -28,7 +28,7 @@ function spotOf(lens, { kind, u, v, dir, high }) {
   const s = Math.hypot(a - p, b - q) / Math.hypot(n, gap); return { p, q, s, w: s, dir }
 }
 
-// How much the picture looks like a module at a spot.
+// How much the picture looks like a module at a spot (score), and at how many of its pins there is solder (pins, as a share).
 function judgeOf(frame, found, kind) {
   const { lens, columns } = found, { gap, side, usb, end } = MODULES[kind], n = pinsOn(kind), { data, width, height } = frame, isOpen = openIn(frame, found), holes = new Map()
   const colour = (u, v) => {
@@ -43,6 +43,11 @@ function judgeOf(frame, found, kind) {
   const bare = c => Math.max(0, Math.min(1, 1.5 - apart(c, plastic) / 50))
   return ({ p, q, s, w, dir }) => {
     const from = -usb, to = n - 1 + end, low = -side, far = gap + side, at = (along, across) => colour(p + dir * along * s, q + across * w)
+    // The places on the surface that the module hides from the camera, and a strip around them.
+    const [a0, a1] = [p + dir * from * s, p + dir * to * s].sort((a, b) => a - b), b0 = q + low * w, b1 = q + far * w; let inside = 0, hidden = 0, around = 0, seen = 0
+    for (let u = Math.max(0, Math.ceil(a0 - 2)); u <= Math.min(columns - 1, a1 + 2); u++) for (const v of LINES) { const d = Math.max(a0 - u, u - a1, b0 - v, v - b1), o = Math.abs(d) > 0.35 && d < 2 ? open(u, v) : null; if (o === null) continue; if (d < 0) { inside++; hidden += !o } else { around++; seen += o } }
+    // Where too many holes are open below it nothing else can help, and there are a great many such places.
+    const covers = (inside ? hidden / inside : 0) ** 3; if (covers < LEAST) return { score: covers / 10, pins: 0 }
     // One side of the outline: does the picture change from just inside to just outside, and is it the module that is inside?
     const edge = (count, line, out) => mean(Array.from({ length: count }, (_, k) => { const [a, c] = line((k + 0.5) / count), x = at(a + out[0] * BESIDE, c + out[1] * BESIDE), y = at(a - out[0] * BESIDE, c - out[1] * BESIDE); return x && y && Math.min(1, apart(x, y) / 90) * (1 - bare(y)) }))
     const long = (edge(3 * n, t => [from + (to - from) * t, low], [0, -1]) + edge(3 * n, t => [from + (to - from) * t, far], [0, 1])) / 2
@@ -56,43 +61,54 @@ function judgeOf(frame, found, kind) {
       return all.map(x => x && Math.max(0, Math.min(1, Math.min(...x.from.map(d => d.reduce((sum, v, c) => sum + v * usual[c], 0))) / l / SOLDER)) * x.on)
     }
     const combs = [comb(0), comb(gap)], both = k => mean(combs.map(c => c[k + 1])), pins = mean(Array.from({ length: n }, (_, k) => both(k))), tips = Math.min(both(0), both(n - 1)), more = Math.max(both(-1), both(n))      // more: one pin beyond an end there is none
-    // The places on the surface that the module hides from the camera, and a strip around them.
-    const [a0, a1] = [p + dir * from * s, p + dir * to * s].sort((a, b) => a - b), b0 = q + low * w, b1 = q + far * w; let inside = 0, hidden = 0, around = 0, seen = 0
-    for (let u = Math.max(0, Math.ceil(a0 - 2)); u <= Math.min(columns - 1, a1 + 2); u++) for (const v of LINES) { const d = Math.max(a0 - u, u - a1, b0 - v, v - b1), o = Math.abs(d) > 0.35 && d < 2 ? open(u, v) : null; if (o === null) continue; if (d < 0) { inside++; hidden += !o } else { around++; seen += o } }
-    return (long + ends) / 2 * (inside ? hidden / inside : 0) ** 3 * (0.8 + 0.2 * (around ? seen / around : 0)) * (0.1 + 0.6 * pins + 0.3 * tips) * (1 - 0.2 * more)
+    return { score: (long + ends) / 2 * covers * (0.8 + 0.2 * (around ? seen / around : 0)) * (0.1 + 0.6 * pins + 0.3 * tips) * (1 - 0.2 * more), pins }
   }
 }
 
 const rater = (frame, found, kind) => {
   const judge = judgeOf(frame, found, kind), fair = ({ s, w }) => s > 0.97 && s < 1.2 && w > 0.97 && w < 1.2 && Math.abs(s - w) * (pinsOn(kind) - 1) < SLOPE
-  return spot => ({ ...spot, score: fair(spot) ? judge(spot) : -1 })
+  return spot => ({ ...spot, ...(fair(spot) ? judge(spot) : { score: -1, pins: 0 }) })
 }
-export function seatOf(frame, found, kind, tap) {
-  const { lens, columns } = found, { gap } = MODULES[kind], n = pinsOn(kind), rated = rater(frame, found, kind), [x, y] = [0, 1].reduce(at => under(lens, tap, at, USUAL), [columns / 2, 5.5]), starts = []
-  const near = s => { const along = (x - s.u) * s.dir, across = Math.abs(y - s.v - gap / 2); return along > -CABLE && along <= (n - 1) / 2 && across < (along < -1.5 ? ASIDE : gap / 2 + 1.5) }
-  for (const seat of seatsOn(kind, columns).filter(near)) for (const high of HEIGHTS) starts.push(rated(spotOf(lens, { ...seat, high })))
-  // From the best ones, each a good step from the others, to where nothing fits better. The last ones with more freedom.
-  const tried = [], better = (a, b) => b.score - a.score
-  for (const start of starts.sort(better)) { if (tried.length === STARTS) break; if (!tried.some(t => t.dir === start.dir && Math.hypot(t.p - start.p, t.q - start.q) < 0.4)) tried.push(start) }
+// From the best places, each a good step from the others, to where nothing fits better. The last ones with more freedom.
+const better = (a, b) => b.score - a.score
+function bestOf(seats, lens, rated, n) {
+  const tried = []
+  for (const start of seats.flatMap(seat => HEIGHTS.map(high => rated(spotOf(lens, { ...seat, high })))).sort(better)) { if (tried.length === STARTS) break; if (!tried.some(t => t.dir === start.dir && Math.hypot(t.p - start.p, t.q - start.q) < 0.4)) tried.push(start) }
   const [spot] = tried.map(start => climbed(start, rated, STEPS)).sort(better).slice(0, LAST).map(start => settled(start, rated, n - 1)).sort(better); if (!(spot?.score > LEAST)) return null
   // One pin looks like the next, so one pin further along, or with one end a pin off, a module often fits nearly as well.
-  const [other] = NEXT.map(([a, b]) => climbed(rated({ ...spot, p: spot.p + spot.dir * a * spot.s, s: spot.s * (1 + b / (n - 1)) }), rated, SKEW)).sort(better); return standing(found, kind, other.score > spot.score + 0.05 ? settled(other, rated, n - 1) : spot)
+  const [other] = NEXT.map(([a, b]) => climbed(rated({ ...spot, p: spot.p + spot.dir * a * spot.s, s: spot.s * (1 + b / (n - 1)) }), rated, SKEW)).sort(better); return other.score > spot.score + 0.05 ? settled(other, rated, n - 1) : spot
+}
+export function seatOf(frame, found, kind, tap) {
+  const { lens, columns } = found, { gap } = MODULES[kind], n = pinsOn(kind), [x, y] = [0, 1].reduce(at => under(lens, tap, at, USUAL), [columns / 2, 5.5])
+  const near = s => { const along = (x - s.u) * s.dir, across = Math.abs(y - s.v - gap / 2); return along > -CABLE && along <= (n - 1) / 2 && across < (along < -1.5 ? ASIDE : gap / 2 + 1.5) }
+  const spot = bestOf(seatsOn(kind, columns).filter(near), lens, rater(frame, found, kind), n); return spot && standing(found, kind, spot)
+}
+// The same without a tap: is there a module on the board, which one, and where in the photo is its socket? Every place is
+// tried for each of them. A short one also fits inside a long one, so the longest counts that fits nearly as well as the best
+// (NEARLY). CLEAR: less than that and somebody had better say where it is; but solder at most places (MANY) of two long rows
+// (LONG) is no chance, even where wires hide the edges between them.
+const NEARLY = 0.75, CLEAR = 0.45, LONG = 15, MANY = 0.68
+export function moduleIn(frame, found) {
+  const { lens, columns } = found, seats = Object.keys(MODULES).sort((a, b) => pinsOn(b) - pinsOn(a)).map(kind => { const spot = bestOf(seatsOn(kind, columns), lens, rater(frame, found, kind), pinsOn(kind)); return spot && standing(found, kind, spot) }).filter(Boolean)
+  const most = Math.max(...seats.map(s => s.score)), seat = seats.find(s => s.score > most * NEARLY); if (!seat || !(seat.score > CLEAR || (pinsOn(seat.kind) >= LONG && seat.pins > MANY))) return null
+  const turned = showsSocket(frame, found, seat) ? null : turnedSeat(frame, found, seat), { kind, spot: { p, q, w } } = turned && showsSocket(frame, found, turned) ? turned : seat; return { kind, at: lens.at(p, q + MODULES[kind].gap / 2 * w) }
 }
 // The same module the other way round: it lies where it lay, and its socket is at the other end.
 export function turnedSeat(frame, found, { kind, spot }) {
   const n = pinsOn(kind) - 1, rated = rater(frame, found, kind); return standing(found, kind, settled(rated({ ...spot, p: spot.p + spot.dir * n * spot.s, dir: -spot.dir }), rated, n))
 }
 // Does the photo show that its socket is at this end? Beyond it lies the cable, or the board ends there, and hardly a hole
-// is open beside the gutter; beyond the other end more of them are. A module looks much the same from both ends, and a
-// finger that missed the socket would turn all the names round: where the photo does not show it, somebody has to say so.
-const BEYOND = 4
+// is open beside the gutter (SPARE); beyond the other end more of them are. A module looks much the same from both ends, and
+// a finger that missed the socket would turn all the names round: where the photo does not show it, or shows something that
+// may as well be a few plugs, somebody has to say so.
+const BEYOND = 4, SPARE = 1
 export function showsSocket(frame, found, { kind, spot: { p, q, s, w, dir } }) {
   const { lens, columns } = found, { gap, usb, end } = MODULES[kind], isOpen = openIn(frame, found), lines = LINES.filter(v => Math.abs(v - q - gap / 2 * w) < 2.2)
   const open = (edge, way) => { const from = p + dir * edge * s, first = way > 0 ? Math.ceil(from + 0.5) : Math.floor(from - 0.5); let sum = 0
     for (let k = 0; k < BEYOND; k++) for (const v of lines) { const u = first + way * k, [x, y] = lens.at(u, v), r = lens.pitch(u, v) / 2; if (u >= 0 && u < columns && x > r && y > r && x < frame.width - r && y < frame.height - r && isOpen(u, v)) sum++ } return sum }
-  return open(-usb, -dir) < open(pinsOn(kind) - 1 + end, dir)
+  const here = open(-usb, -dir); return here <= SPARE && here < open(pinsOn(kind) - 1 + end, dir)
 }
-const standing = ({ lens, columns }, kind, spot) => { const row = rowOf(lens, kind, columns, spot); return row && { kind, dir: spot.dir, u: row.u, v: row.v, high: row.high, score: spot.score, spot } }
+const standing = ({ lens, columns }, kind, spot) => { const row = rowOf(lens, kind, columns, spot); return row && { kind, dir: spot.dir, u: row.u, v: row.v, high: row.high, score: spot.score, pins: spot.pins, spot } }
 
 // Somebody has touched the corner pin beside the socket, and then the last pin of the same side: the module lies between
 // them, whatever the picture looks like. Which side that is shows by itself; where it does not, it is where it was before.
@@ -103,13 +119,13 @@ export function seatBetween(frame, found, kind, taps, before) {
   const { lens, columns } = found, { gap } = MODULES[kind], last = pinsOn(kind) - 1, judge = judgeOf(frame, found, kind), [one, two] = taps.map(tap => under(lens, tap, under(lens, tap, [columns / 2, 5.5]))), dir = Math.sign(two[0] - one[0]), line = (one[1] + two[1]) / 2
   if (Math.abs(two[1] - one[1]) > 1.5) return null
   // What the picture shows of it, and where it shows little, whether a module could be seen there at all.
-  const worth = t => { const row = rowOf(lens, kind, columns, t); return row ? judge(t) - 0.02 * (row.far + Math.abs(t.q - (before?.spot?.q ?? t.q))) : -1 }
+  const worth = t => { const row = rowOf(lens, kind, columns, t); return row ? judge(t).score - 0.02 * (row.far + Math.abs(t.q - (before?.spot?.q ?? t.q))) : -1 }
   const wide = spotOf(lens, { kind, u: one[0], v: line, dir, high: USUAL }).w, fits = MISSED.flatMap(([a, b]) => {
     const n = last - a - b, s = Math.abs(two[0] - one[0]) / n; return !(s > APART[0] && s < APART[1]) ? [] : [0, gap].map(across => {
       // Near the taps, and the nearer the better: how far off the first pin, the last one, the line between them, and the width.
       // Along the board the joints tell more than a finger does, so there a small miss costs less. TRUST: where the picture
       // shows less of the module than this, the taps count for more than the picture.
-      const off = t => [(t.p + dir * a * t.s - one[0]) / SLIP, (t.p + dir * (a + n) * t.s - two[0]) / SLIP, (t.q + across * t.w - line) / SLIP, (t.w - wide) / 0.05].map(d => d * d), rated = t => { const far = off(t); return { ...t, score: Math.max(...far) < 1 ? (judge(t) + TRUST) * far.reduce((k, d, i) => k * (1 - PULL * (i < 2 ? d * d : d)), 1) : -1 } }
+      const off = t => [(t.p + dir * a * t.s - one[0]) / SLIP, (t.p + dir * (a + n) * t.s - two[0]) / SLIP, (t.q + across * t.w - line) / SLIP, (t.w - wide) / 0.05].map(d => d * d), rated = t => { const far = off(t); return { ...t, score: Math.max(...far) < 1 ? (judge(t).score + TRUST) * far.reduce((k, d, i) => k * (1 - PULL * (i < 2 ? d * d : d)), 1) : -1 } }
       const fit = settled(rated({ p: one[0] - dir * a * s, q: line - across * wide, s, w: wide, dir }), rated, last); return { fit, worth: worth(fit) - (a + b ? CLEARLY : 0) }
     })
   })

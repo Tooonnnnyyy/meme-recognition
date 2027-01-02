@@ -126,13 +126,13 @@ export class PhotoView {
   }
 
   // A ring on every pin, to hold against the solder in the photo, and its name beside it, towards the middle; and a plug
-  // where the USB socket should be. end: that is being asked about, so there are no names yet.
+  // where the USB socket should be, unless nobody knows at which end. end: that is being asked about, so there are no names yet.
   print({ outline, plate, pins, plug, asks, end }) {
     const { ctx: c, fit: { scale } } = this, shape = points => { c.beginPath(); trail(c, points); c.closePath() }, glows = pin => this.touched && clipOf(getBoard(this.boardId), pin.hole) === this.glows
     c.save(); c.lineJoin = 'round'; c.textBaseline = 'middle'; shape(outline); c.lineWidth = 2 / scale; c.strokeStyle = CREAM; c.stroke()
     const write = (text, [x, y], turn, align, size, weight, color, wide) => { c.save(); c.translate(x, y); c.rotate(turn); c.textAlign = align; c.font = `${weight} ${size.toFixed(1)}px "Atkinson Hyperlegible Next Variable", sans-serif`; c.fillStyle = color; c.fillText(text, 0, size * 0.05, wide); c.restore() }
-    shape(plug.shape); c.fillStyle = 'rgba(9,24,40,.72)'; c.fill(); c.lineWidth = (end ? 3.5 : 2) / scale; c.strokeStyle = end ? `rgb(${AMBER})` : CREAM; c.stroke()
-    const part = midOf(plug.shape, this.size); if (part?.share > 0.3) write('USB', part.at, plug.turn, 'center', Math.max(11 / scale, Math.min(plug.size * Math.min(1, part.share * 1.6), 30 / scale)), 760, end ? `rgb(${AMBER})` : '#fff')
+    if (plug) { shape(plug.shape); c.fillStyle = 'rgba(9,24,40,.72)'; c.fill(); c.lineWidth = (end ? 3.5 : 2) / scale; c.strokeStyle = end ? `rgb(${AMBER})` : CREAM; c.stroke() }
+    const part = plug && midOf(plug.shape, this.size); if (part?.share > 0.3) write('USB', part.at, plug.turn, 'center', Math.max(11 / scale, Math.min(plug.size * Math.min(1, part.share * 1.6), 30 / scale)), 760, end ? `rgb(${AMBER})` : '#fff')
     if (end) { c.lineWidth = 6 / scale; c.strokeStyle = `rgb(${AMBER})`; c.beginPath(); trail(c, [outline[0], outline[3]]); c.stroke() } else { shape(plate); c.fillStyle = 'rgba(9,24,40,.8)'; c.fill() }
     for (const pin of end ? [] : pins) {
       const { at: [x, y], way, pitch, room, turn, name, hole } = pin, on = asks ? hole === asks : glows(pin), size = Math.min(room * 0.72, 22 / scale), back = Math.cos(turn) * way[0] + Math.sin(turn) * way[1] < 0

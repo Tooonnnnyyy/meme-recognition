@@ -7,7 +7,7 @@ import { BOARDS, ROW_V } from '../src/breadboard/core/board.js'
 import { drawBoard, lookAt } from './helpers/draw-board.js'
 import { coverAt, moduleOver } from './helpers/draw-module.js'
 
-const { clearIn, freeSeen, leadTo, moduleOn, pinUnder, seatOf, seatBetween, showsSocket, turnedSeat } = seats
+const { clearIn, freeSeen, leadTo, moduleIn, moduleOn, pinUnder, seatOf, seatBetween, showsSocket, turnedSeat } = seats
 const size = { width: 1200, height: 760 }
 function scene(seat, look = {}, more = {}) {
   const view = { boardId: 'half', pitch: 27, ...size, ...look }, H = lookAt(view), { columns } = BOARDS[view.boardId]
@@ -41,6 +41,21 @@ test('the photo shows by the holes beyond its ends which way round a module lies
   assert.deepEqual(shows(pico, { cable: true }), [true, false]); assert.deepEqual(shows(first), [true, false]); assert.deepEqual(shows(last), [true, false])
   // No cable, and holes on both sides: the photo does not tell, and then it must not seem so.
   assert.deepEqual(shows(pico), [false, false])
+})
+
+test('a module is found although nobody has touched it: which one it is, and where its socket is', () => {
+  const out = []; for (const [seat, look] of [[{ kind: 'pico', u: 4, v: 2, dir: 1 }, {}], [{ kind: 'pico', u: 29, v: 2, dir: -1 }, { slant: 30, side: 60 }], [{ kind: 'pico', u: 40, v: 3, dir: 1 }, { boardId: 'full', pitch: 17 }], [{ kind: 'nano', u: 0, v: 2, dir: 1 }, { slant: 25, side: 200 }], [{ kind: 'nano', u: 20, v: 3, dir: -1 }, {}], [{ kind: 'xiao', u: 0, v: 3, dir: 1 }, { slant: 35, side: 300 }], [{ kind: 'xiao', u: 21, v: 2, dir: -1 }, { pitch: 22 }]]) {
+    const { frame, found } = scene(seat, look, { cable: true }), got = moduleIn(frame, found), at = got && seatOf(frame, found, got.kind, got.at)
+    if (got?.kind !== seat.kind || at?.dir !== seat.dir || at.v !== seat.v || !startsOf(at, found.columns).some(s => s.u === seat.u)) out.push(`${JSON.stringify(seat)} ${JSON.stringify(look)}: ${JSON.stringify(got)} ${JSON.stringify(at)}`)
+  }
+  assert.deepEqual(out, [])
+})
+
+test('a board without one of these modules has none', () => {
+  // Nothing at all, a chip, a plain card over the middle, and a longer board with pins of its own.
+  for (const covered of [undefined, (u, v) => (u > 5.6 && u < 13.4 && v > 3.7 && v < 7.3 ? [24, 24, 26] : null), (u, v) => (u > 3 && u < 21 && v > 1.4 && v < 9.8 ? [30, 90, 60] : null)]) {
+    const view = { boardId: 'half', pitch: 27, ...size }, H = lookAt(view), frame = drawBoard({ boardId: 'half', ...size, H, covered }), found = foundBy({ H, columns: 30, boardId: 'half', rails: null, ...size, warp: null }, true); assert.equal(moduleIn(frame, found), null)
+  }
 })
 
 test('a module that was touched at the wrong end is turned round where it lies', () => {
@@ -216,4 +231,15 @@ test('a module whose row was put right stays on its picture, and its pins lead t
   const seat = { kind: 'pico', u: 4, v: 2, dir: 1, high: 1.6, spot: { p: 4.3, q: 1.8, s: 1.03, w: 1.03, dir: 1 } }, { lens } = scene(null).found, seen = moduleOn(lens, seat), right = moduleOn(lens, { ...seat, u: 5 })
   assert.deepEqual(right.outline, seen.outline); assert.deepEqual(right.plug, seen.plug); assert.deepEqual(right.pins.map(p => [p.name, p.at]), seen.pins.map(p => [p.name, p.at]))
   assert.deepEqual([seen, right].map(plan => plan.pins.find(p => p.name === 'GP15').hole), ['c24', 'c25']); assert.deepEqual([seen, right].map(plan => freeSeen(lens, plan, pinUnder(plan, seen.pins.find(p => p.name === 'GP15').at))), [['b24', 'a24'], ['b25', 'a25']])
+})
+
+test('a long module is known by its two rows of pins, also where wires hide its sides and cover some of them', () => {
+  // Wires in the colour of the module run along both its sides, and a plug stands on a corner pin at either end.
+  const seat = { kind: 'pico', u: 4, v: 2, dir: 1 }, WIRE = [30, 104, 70], PLUG = [34, 34, 38], along = Array.from({ length: 50 }, (_, k) => 3.4 + k * 0.45), legs = [...along.flatMap(u => [[[u, 1], WIRE], [[u, 10], WIRE]]), [[4.1, 2.1], PLUG], [[22.8, 8.8], PLUG]]
+  const { frame, found } = scene(seat, {}, { cable: true, legs }), got = moduleIn(frame, found); assert.equal(got?.kind, 'pico'); same(seatOf(frame, found, 'pico', got.at), seat, 'on the very holes')
+})
+
+test('a few plugs beyond one end are no cable: then the page does not claim to know where the socket is', () => {
+  const seat = { kind: 'nano', u: 6, v: 2, dir: 1 }, PLUG = [34, 34, 38], { frame, found } = scene(seat, {}, { legs: [22, 23, 24].flatMap(u => [4, 5, 6, 7].map(v => [[u, v], PLUG])) }), at = end => found.lens.at(seat.u + end * 14, seat.v + 3, -1.5)
+  for (const end of [0, 1]) { const got = seatOf(frame, found, 'nano', at(end)); assert.equal(got.dir, end ? -1 : 1); assert.equal(showsSocket(frame, found, got), false, end ? 'the other end' : 'the right end') }
 })

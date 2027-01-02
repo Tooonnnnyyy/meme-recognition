@@ -65,8 +65,10 @@ export const firstPin = seat => pinsOf(seat).find(p => p.side === (seat.dir < 0 
 export const startsOf = (seat, columns) => [-1, 0, 1].map(by => ({ ...seat, u: seat.u + by })).filter(({ u }) => { const last = u + seat.dir * (pinsOn(seat.kind) - 1); return Math.min(u, last) >= 0 && Math.max(u, last) < columns })
 
 // Giving the names goes in steps: which module, where its socket is, whether that is the right end, which row, the names; or
-// by two corner pins. Everything that is known so far is in one object, and this is the step before. Null: before the first.
+// by two corner pins. guess: the page has found the module by itself; 'open' while asking whether it is one, then 'right'.
+// Everything that is known so far is in one object, and this is the step before. Null: before the first.
 export const backFrom = ({ taps, ...known }) => {
-  const { kind, shown, seat } = known; if (taps) return taps.length ? { ...known, taps: [] } : known
+  const { kind, shown, seat, guess } = known; if (taps) return taps.length ? { ...known, taps: [] } : known
+  if (guess) return guess === 'open' ? null : { kind, shown, guess: seat ? guess : 'open' }
   return seat ? { kind, shown } : shown ? { kind } : kind ? {} : null
 }

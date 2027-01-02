@@ -85,13 +85,15 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   // Under X-ray, whose pins to name: {} while asking which module it is, { kind } until somebody has touched its socket, then also
   // shown, where the photo shows it, and seat once somebody has said which row that is. end: while asking which end the socket
   // is at. taps: while somebody marks two corner pins, because something was off or nothing was found at the socket.
-  const [pins, setPins] = useState(null)
+  // spied: the module that the page has found by itself, { kind, at }, at: its socket in the photo, whatever the rows are called.
+  const [pins, setPins] = useState(null), [spied, setSpied] = useState(null)
   const full = ENDS.length <= at, late = useRef(false), grid = useRef({}), refused = useRef(0); late.current = full; grid.current.now = seen
   useEffect(() => readInBackground(shot.frames, news => {
     if (news.broken) setBroken(true)
     if ('found' in news) { grid.current.first = news.found; setFound(news.found); setRows(news.named ? 'known' : 'ask') }
     if (news.failed) setBusy(b => b ?? null)
     if (news.cut) { const { width, height } = shot.frames[0]; setCut({ data: news.cut, width, height, canvas: canvasFrom(news.cut, { width, height }) }); setBusy(news.busy) }
+    if (news.module) setSpied(news.module)
     // By now the person may have numbered the rows anew.
     if (news.odds && !late.current) { const { first, now } = grid.current; setOdds(first === now ? news.odds : rename(news.odds, first, now)) }
   }, given), [shot, given])
@@ -127,7 +129,7 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   const inside = job === 'inside', photo = useRef(null), within = useMemo(() => (inside && !pins ? solidInside(found, aimed?.hole, busy) : null), [inside, pins, found, aimed, busy]), solid = useMemo(() => (!verdict?.d || verdict.kind === 'look' || (alarmOf(verdict) && !unplugged) ? null : solidOf(verdict, found.boardId)), [verdict, unplugged, found])
 
   // The pins of a module on the board. Before its row is known the names are there already, but lead nowhere.
-  const shown = inside ? pins?.shown : null, seat = inside ? pins?.seat : null, corners = inside ? pins?.taps : null, ending = Boolean(inside && pins?.end), names = useMemo(() => (shown && !corners ? { ...moduleOn(found.lens, seat || shown), asks: seat || ending ? null : firstPin(shown).hole, end: ending } : null), [shown, seat, corners, ending, found])
+  const shown = inside ? pins?.shown : null, seat = inside ? pins?.seat : null, corners = inside ? pins?.taps : null, guess = Boolean(inside && pins?.guess === 'open'), ending = Boolean(inside && pins?.end) && !guess, names = useMemo(() => (shown && !corners ? { ...moduleOn(found.lens, seat || shown), asks: seat || ending || guess ? null : firstPin(shown).hole, end: ending, ...(guess && pins.end && { plug: null }) } : null), [shown, seat, corners, ending, guess, pins, found])
   // The free hole that is meant when somebody touches one of their names, and the line from that pin to all of its holes.
   // clear: whether nothing covers a hole in the photo, once the parts are cut out of it.
   const clear = useMemo(() => (seat && cut ? clearIn(shot.frames[0], cut.data, found) : undefined), [Boolean(seat), cut, found, shot]), above = useMemo(() => (seat && names ? at => { const pin = pinUnder(names, at); return pin && leadTo(found.lens, names, pin, clear).holes[0] } : null), [names, seat, found, clear])
@@ -177,13 +179,14 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
     if (doubt) setAgreed(new Set([...agreed, `${which}:${hole}`])); if (loser) { go(ENDS.indexOf(loser), all); setRobbed({ hole, by: which }) } else if (!doubt) next(all)
   }
   // Somebody has touched the socket of a module: that tells where it stands. Or the two corner pins of one side.
-  const module = next => { setAimed(null); setMissed(false); setPins(next) }
+  const module = next => { setAimed(null); setMissed(false); setPins(next) }, placed = (kind, at) => ({ kind, shown: at, end: !showsSocket(shot.frames[0], found, at) })
+  const naming = () => { const at = spied && seatOf(shot.frames[0], found, spied.kind, spied.at); start('inside'); module(at ? { ...placed(spied.kind, at), guess: 'open' } : {}) }
   const socket = p => {
     const { kind } = pins, [frame] = shot.frames, [one] = corners || NONE; if (corners && !one) { module({ ...pins, taps: [p] }); return }
     if (one && Math.hypot(p[0] - one[0], p[1] - one[1]) < 2 * found.lens.pitch(found.columns / 2, 5.5)) { setAimed(null); return }     // the same pin twice
-    const at = one ? seatBetween(frame, found, kind, [one, p], shown) : seatOf(frame, found, kind, p); module(at ? { kind, shown: at, end: !showsSocket(frame, found, at) } : one ? { ...pins, taps: [] } : pins); setMissed(!at)
+    const at = one ? seatBetween(frame, found, kind, [one, p], shown) : seatOf(frame, found, kind, p); module(at ? placed(kind, at) : one ? { ...pins, taps: [] } : pins); setMissed(!at)
   }
-  const turnRound = () => { const { kind } = pins, at = turnedSeat(shot.frames[0], found, shown); module(at ? { kind, shown: at } : { kind, shown, taps: [] }) }
+  const turnRound = () => { const { kind, guess } = pins, at = turnedSeat(shot.frames[0], found, shown); module(at ? { kind, shown: at, guess } : { kind, shown, guess, taps: [] }) }
   // New row numbers: the marks stay where they are and get new names.
   const renameAll = right => {
     const name = h => h && (nearestHole(right.lens, right.boardId, seen.lens.hole(h))?.id ?? null)
@@ -195,7 +198,7 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
     const all = [...taps, p]; setOff(false); if (all.length < 4) { setTaps(all); return }
     const hand = byHand(shot.frames[0], Object.fromEntries(CORNERS.map((c, k) => [c, all[k]])), board); setTaps(NONE); if (!hand) { setOff(true); return }
     const { place, ...plain } = hand.seen; grid.current.first = hand
-    setMarks({}); setAgreed(NOTHING); setOdds(null); setCut(null); setBusy(undefined); setHalves(null); setFits(false); setRows('known'); setFound(hand); setGiven(plain); setJob('mark'); go(0, {})
+    setMarks({}); setAgreed(NOTHING); setOdds(null); setCut(null); setBusy(undefined); setHalves(null); setFits(false); setRows('known'); setFound(hand); setGiven(plain); setSpied(null); setJob('mark'); go(0, {})
   }
   const cornerBack = () => { setAimed(null); setOff(false); setMissed(false); if (taps.length) setTaps(taps.slice(0, -1)); else if (found) resume(marks); else setJob('mark') }
   // Two holes to tap by their numbers; when the photo shows none of them, two holes to name.
@@ -213,8 +216,8 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
     if (job === 'corners') { return <Corners {...shared} k={taps.length} off={off} board={board} onBoard={setBoard} onBack={cornerBack} /> }
     if (found === undefined) { return <Title title={t('breadboard.reading')} /> }
     if (found === null) { return <None {...shared} onHand={() => start('corners')} /> }
-    if (inside && pins && (tapping || !aimed?.hole)) { return <Pins {...shared} pins={pins} bare={rows === 'bare'} onPins={module} onTurn={turnRound} onBack={() => module(backFrom(pins))} /> }
-    if (inside) { return <Inside {...shared} hole={aimed?.hole} seat={seat} lead={lead} onPins={() => module({})} onBack={() => { if (seat) setAimed(null); else { setJob('mark'); go(at) } }} /> }
+    if (inside && pins && (tapping || !aimed?.hole)) { return <Pins {...shared} pins={pins} bare={rows === 'bare'} onPins={module} onTurn={turnRound} onNo={() => { setSpied(null); module({}) }} onBack={() => module(backFrom(pins))} /> }
+    if (inside) { return <Inside {...shared} hole={aimed?.hole} seat={seat} lead={lead} onPins={naming} onBack={() => { if (seat) setAimed(null); else { setJob('mark'); go(at) } }} /> }
     if (job === 'off') { return <Off {...shared} onRows={() => count()} onHoles={() => start('corners')} onBack={() => resume(marks)} /> }
     if (job === 'name') { return <Name key={ask} {...shared} hole={ask} line={taps[0]?.row} off={off} onName={named} onBack={() => resume(marks)} /> }
     if (job !== 'mark') { return <Numbers {...shared} number={pairs[pair][job === 'ten' ? 0 : 1]} job={job} off={off} onOther={() => count(pair + 1)} onBack={() => resume(marks)} /> }
@@ -231,7 +234,7 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   return <>
     <PhotoStage shot={shot} found={found || null} cut={ways?.cut || cut?.canvas} keep={keep} linger={!wide} marks={list} dots={dots} notes={notes} every={Boolean(found) && (job === 'off' || (unsure && job === 'mark'))} ruler={Boolean(found) && job !== 'corners' && job !== 'name' && !(numbers && job === 'mark') && !story && (rows === 'bare' && shown && !seat ? 'first' : true)} inside={inside} module={names} over={above} lead={lead} aim={aim} aimed={aimed} turn={[job, at, taps.length, Boolean(shown), Boolean(seat), Boolean(corners)].join()} stay={end === 'short'} nameOf={job === 'ten' || job === 'twenty' ? nameless : nameOf} label={t('breadboard.stage.photo')} story={story} onHole={put} onPoint={inside ? socket : corner} onAim={a => { if (tapping && a) { socket(a.at); return } setAimed(a); setMissed(!a) }} onMiss={() => { setMissed(true); if (inside) setAimed(null) }} onTap={() => { if (shown && !seat) setMissed(true) }} onThere={() => setThere(true)} onSettled={() => setTold(true)} hold={photo}>
       {shot.sample && <Credit of="start" />}
-      {end && <button type="button" className="peek" aria-label={t('breadboard.inside.label')} onClick={() => start('inside')}>{t('breadboard.inside.open')}</button>}
+      {end && <div className="peeks">{spied && <button type="button" className="peek" onClick={naming}>{t('breadboard.pins.open')}</button>}<button type="button" className="peek" aria-label={t('breadboard.inside.label')} onClick={() => start('inside')}>{t('breadboard.inside.open')}</button></div>}
       <Turnable t={t} photo={photo} frameOf={() => shot.frames[0]} found={found} solid={inside ? within : solid} flat={inside ? cut?.canvas : null} ways={ways} nameOf={nameOf} legOf={leg => legTag(t, leg, legsKnown)} ready={inside || Boolean(told && story)} onTold={() => setTold(true)} onTouch={inside ? put : null} />
     </PhotoStage>
     <section className="note">

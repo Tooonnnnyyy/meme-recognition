@@ -35,13 +35,16 @@ So far it checks one circuit: one LED, one resistor, two wires to an Arduino. Wh
 - **X-ray** works on any board, whatever is built on it: the plastic of the whole board turns to glass, and under the hole
   that is touched the metal lights up ("a26 to e26 are one piece of metal"). It shows which holes are joined, not whether the
   circuit is right. Whether a long rail is cut in the middle it cannot see, so it says to look.
-- **Pin names**, under X-ray: of a Raspberry Pi Pico, a Seeed XIAO or a classic Arduino Nano that is plugged in. On a Pico
-  they are printed on the underside only, where nobody can read them any more. The person touches the USB socket, the page
-  writes the names on the pins. A line leads from the one that is touched to the free holes that belong to it, and the page
-  says what it is for. Where the photo does not show whether a hole is free, it says to look.
+- **Pin names** of a Raspberry Pi Pico, a Seeed XIAO or a classic Arduino Nano that is plugged in. On a Pico they are printed
+  on the underside only, where nobody can read them any more. The page looks for such a module by itself. Where it finds one,
+  "Pin names" stands beside "X-ray" on the photo; the page writes the names on the pins and asks "Is this a Pico?". Where it
+  finds none, the same button is under X-ray, and the person touches the USB socket. A line leads from the name that is touched
+  to the free holes that belong to it, and the page says what the pin is for. Where the photo does not show whether a hole is
+  free, it says to look.
   The top of a module is above the board and from the side looks like a row more or less, so the page asks which row it
-  stands in. From both ends a module looks much the same: where the photo does not show that the socket is at the end that
-  was touched, the page asks that too. Where the names stand beside the pins, two touches on the corner pins put them right.
+  stands in. From both ends a module looks much the same: the page draws "USB" where the socket should be, with a button to
+  turn it round, and where the photo does not show which end it is, it asks. Where the names stand beside the pins, two
+  touches on the corner pins put them right.
 - After the answer, and under X-ray, **3D** lifts the board out of the photo, to look at it from the side. Taken from the photo: the
   table, where the phone stood, every hole, the way of the two wires to where they leave the picture, and the colours of
   the parts. Made up: how high the wires run. Drawn from a model: the metal strips, the resistor and the lamp, standing in
@@ -105,20 +108,33 @@ Where the program is not sure, the page asks whether the dots fit; where it find
 | 88 usual circuits with two legs a row off | all end in light |
 | 60,000 with random legs | no advice puts the LED on the pin without its resistor; on 25 it only says "more than one leg is off" |
 
-**The pin names**, on photos from the web; where the pins are was marked by eye. An earlier version took the exam, on photos
-used for the first time: it found the board in 10 of 14. Of the 9 modules in it that were plugged in the usual way, 6 had every
-name on its pin, 2 were one whole pin off, and on 1 they drifted to 0.8 of a pin at the far end; one that was plugged in
-crosswise was refused, as it should be. That was repaired on these very photos, so the numbers of today are no exam:
+**The pin names.** An exam with 32 photos from the web, collected and marked by two AI agents; nobody who worked on the program
+saw them. It read them once. The board was found in 23. In 18 of these a Pico, a XIAO or a Nano is plugged in along the board:
+
+| What the page does with the 18 modules | Photos |
+| --- | --- |
+| Finds it by itself, every name within half a pin of its own one | 11 |
+| Finds it by itself, but wrong: a Nano the other way round and a pin and a half off | 1 |
+| Finds nothing by itself | 6 |
+| After a touch on the socket: every name within half a pin | 15. On the other 3 it finds nothing and says so |
+
+In the 5 others, with another module or none, it found none of the three. Afterwards it was repaired on these very photos:
+today it finds 14 of the 18 by itself and none wrong. But they are known now, so that is no exam.
+
+An earlier exam, 14 photos and a touch on the socket: the board was found in 10. Of the 9 modules plugged in the usual way 6 had
+every name on its pin, 2 were one whole pin off, and on 1 the names drifted to 0.8 of a pin; one plugged in crosswise was refused.
 
 | On 24 known photos with a module | Result |
 | --- | --- |
-| One touch on the socket: every name within half a pin of its own one | 24 of 24, on 22 within a third |
-| A touch at the wrong end: the page asks which end the socket is at | 24 of 24; after a touch at the right one it never asked |
+| By itself: the right one, every name within half a pin of its own one | 23 of 24; on the last it finds nothing |
+| One touch on the socket: every name within half a pin | 24 of 24, on 22 within a third |
+| A touch at the wrong end: the page asks which end the socket is at | 24 of 24; after a touch at the right one it asks on 1 |
 | Two touches on the corner pins, each a quarter of a hole beside: the names within half a hole | 285 of 288 |
 | Each a third of a hole beside | 284 of 288 |
 | One of the two on the pin next to the corner one | 254 of 288 |
 
-On 32 photos without such a module, 384 touches where somebody claims there is one: 7 times, on 3 photos, it saw one.
+On 103 other known photos it took something else for a module by itself on 2. On 32 photos without such a module, 384 touches
+where somebody claims there is one: 7 times, on 3 photos, it saw one. So it always asks.
 
 Not measured yet: photos that beginners take of their own boards, in a real workshop. Until then treat the numbers
 as a good sign, not as proof.
@@ -126,7 +142,7 @@ as a good sign, not as proof.
 ## What it cannot do
 
 Say whether another circuit is right; chips; the end of a wire in the Arduino; a leg that is not pushed in; the long leg of an LED (it asks);
-wrong code; find out by itself which module is on the board. Other kinds of Nano have a few other names.
+wrong code. Other kinds of Nano have a few other names; the page cannot tell them apart and says so.
 
 On a crowded board the last part of a wire's line can follow a neighbour. The advice does not depend on it: that is worked
 out from the six holes alone.

@@ -78,15 +78,17 @@ export function Inside({ t, found, hole, seat, lead, finger, onPins, onBack, onN
 }
 
 // The names of the pins of a module: which one it is, where its socket is, and which row that is on the board itself.
-// onTurn: its socket is at the other end. bare: nothing is printed beside the rows.
-export function Pins({ t, found, pins: { kind, shown, seat, taps, end }, missed, finger, bare, onPins, onTurn, onBack }) {
+// A module that the page has found by itself only needs a yes (guess). onTurn: its socket is at the other end. onNo: it is
+// none of these. bare: nothing is printed beside the rows.
+export function Pins({ t, found, pins: { kind, shown, seat, taps, end, guess }, missed, finger, bare, onPins, onTurn, onNo, onBack }) {
   const name = kind && NAMES[kind], back = <button className="back" onClick={onBack}>{t('breadboard.back')}</button>;
   if (!kind) { return <><Title title={t('breadboard.pins.which')}><p>{t('breadboard.pins.which.hint')}</p></Title><div className="actions ask">{Object.entries(NAMES).map(([id, text]) => <button key={id} onClick={() => onPins({ kind: id })}>{text}</button>)}{back}</div></> }
   if (taps) { const { title, hint } = cornerSays(t, { kind, taps }, { finger, missed }); return <><Title title={title}><p>{hint}</p></Title><div className="actions">{back}</div></> }
   if (!shown) { return <><Title title={t(`breadboard.pins.${finger ? 'tap' : 'click'}`, { name })}><p>{t(`breadboard.pins.${missed ? 'missed' : 'tap.hint'}`, { name })}</p></Title><div className="actions">{missed && <button onClick={() => onPins({ kind, taps: [] })}>{t('breadboard.pins.corners')}</button>}{back}</div></> }
-  if (end) { const { title, hint, yes, no } = beginSays(t); return <><Title title={title}><p>{hint}</p></Title><div className="actions ask"><button onClick={() => onPins({ kind, shown })}>{yes}</button><button onClick={onTurn}>{no}</button>{back}</div></> }
-  const beside = <button onClick={() => onPins({ kind, shown, seat, taps: [] })}>{t('breadboard.pins.beside')}</button>
-  if (!seat) { const { title, hint } = startSays(t, found, shown, bare); return <><Title title={title}><p>{missed ? t(`breadboard.pins.start.first.${finger ? 'tap' : 'click'}`) : hint}</p></Title><div className="actions ask">{startsBy(found, shown).map(to => <button key={to.u} onClick={() => onPins({ kind, shown, seat: to })}>{rowSays(t, found, to)}</button>)}{beside}{back}</div></> }
+  if (guess === 'open') { return <><Title title={t('breadboard.pins.guess', { name })}><p>{together(t, t(`breadboard.pins.guess.${end ? 'hint' : 'usb'}`), kind === 'nano' && t('breadboard.pins.guess.nano'))}</p></Title><div className="actions ask"><button onClick={() => onPins({ kind, shown, end, guess: 'right' })}>{t('breadboard.rows.yes')}</button><button onClick={onNo}>{t('breadboard.rows.no')}</button>{!end && <button onClick={onTurn}>{t('breadboard.pins.guess.turn')}</button>}{back}</div></> }
+  if (end) { const { title, hint, yes, no } = beginSays(t); return <><Title title={title}><p>{hint}</p></Title><div className="actions ask"><button onClick={() => onPins({ kind, shown, guess })}>{yes}</button><button onClick={onTurn}>{no}</button>{back}</div></> }
+  const beside = <button onClick={() => onPins({ kind, shown, seat, guess, taps: [] })}>{t('breadboard.pins.beside')}</button>
+  if (!seat) { const { title, hint } = startSays(t, found, shown, bare); return <><Title title={title}><p>{missed ? t(`breadboard.pins.start.first.${finger ? 'tap' : 'click'}`) : hint}</p></Title><div className="actions ask">{startsBy(found, shown).map(to => <button key={to.u} onClick={() => onPins({ kind, shown, seat: to, guess })}>{rowSays(t, found, to)}</button>)}{beside}{back}</div></> }
   return <><Title title={seatSays(t, found, seat)}><p>{t(`breadboard.pins.at.${finger ? 'tap' : 'point'}`)}</p></Title><div className="actions">{beside}{back}</div></>
 }
 

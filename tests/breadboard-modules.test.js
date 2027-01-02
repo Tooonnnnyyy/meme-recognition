@@ -60,5 +60,7 @@ test('whoever goes back while the pins get their names sees the question before 
   const kind = 'pico', shown = { kind, u: 4, v: 2, dir: 1 }, seat = { ...shown, u: 5 }, touch = [10, 20]
   // Which module, its socket, which end that is, its row, and the names; and two corner pins from wherever somebody asked for them.
   assert.equal(backFrom({}), null); assert.deepEqual(backFrom({ kind }), {}); assert.deepEqual(backFrom({ kind, shown, end: true }), { kind }); assert.deepEqual(backFrom({ kind, shown }), { kind }); assert.deepEqual(backFrom({ kind, shown, seat }), { kind, shown })
-  for (const from of [{ kind }, { kind, shown }, { kind, shown, seat }]) { assert.deepEqual(backFrom({ ...from, taps: [touch] }), { ...from, taps: [] }); assert.deepEqual(backFrom({ ...from, taps: [] }), from) }
+  // Nobody was asked for a module that the page has found by itself: there it goes back to whether it is one, and then out.
+  const mine = { kind, shown, guess: 'right' }; assert.deepEqual(backFrom({ ...mine, seat }), mine); assert.deepEqual(backFrom({ ...mine, end: true }), { ...mine, guess: 'open' }); assert.deepEqual(backFrom(mine), { ...mine, guess: 'open' }); assert.equal(backFrom({ ...mine, guess: 'open', end: true }), null)
+  for (const from of [{ kind }, { kind, shown }, { kind, shown, seat }, { ...mine, seat }]) { assert.deepEqual(backFrom({ ...from, taps: [touch] }), { ...from, taps: [] }); assert.deepEqual(backFrom({ ...from, taps: [] }), from) }
 })
