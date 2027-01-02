@@ -1,70 +1,95 @@
-// Power rails are not in the same place on every board: 400-point boards shift them
-// half a hole along the strip, and makers put them 2.5 to 3.1 holes away. So look.
-import { apply } from './homography.js'
+// Power rails are pieces of plastic of their own. Makers put them 2.5 to 4.5 holes beside the
+// strip, half a hole along or not, some clip on askew, and on many long boards the second half
+// is set off by a hole. So look.
+import { apply, invert, solve } from './homography.js'
 import { makeLikeness } from './lattice.js'
 import { BOARDS, LAST_V, ROW_V } from '../core/board.js'
 
-const clampShape = s => Math.max(-0.2, Math.min(1, (s.shape - 0.35) / 0.5))
+const clampShape = s => Math.max(-0.2, Math.min(1, (s.shape - 0.35) / 0.5)), wrap = (a, n) => ((a % n) + n) % n, neat = x => +x.toFixed(3)
 
-// Returns { top: { near, phase, score }, bottom } in board units, or null per side.
-export function findRails({ gray, H, boardId }, width, height, place = (u, v) => [u, v]) {
-  const board = BOARDS[boardId]
-  if (!board.railGroups) return { top: null, bottom: null }
-  const examples = []
-  for (let c = 1; c < board.columns - 1; c += 2) for (const v of Object.values(ROW_V)) examples.push(place(c, v))
-  const look = makeLikeness(gray, width, height, H, examples)
-  const memo = new Map()
-  const at = (u, v) => { const key = Math.round(u * 20) * 4096 + Math.round(v * 20); if (!memo.has(key)) { const s = look(...place(u, v)); memo.set(key, s ? clampShape(s) : null) } return memo.get(key) }
-  const side = sign => {
-    let best = null
-    const edge = sign < 0 ? 0 : LAST_V
-    for (let near = 2.4; near <= 3.25; near += 0.1) for (let phase = board.railStart - 2.5; phase <= board.railStart + 3; phase += 0.5) {
-      let on = 0, nOn = 0, off = 0, nOff = 0
-      for (let g = 0; g < board.railGroups; g++) for (let k = 0; k < 6; k++) {
-        if (k === 5 && g === board.railGroups - 1) continue
-        for (const row of [near, near + 1]) { const s = at(phase + g * 6 + k, edge + sign * row); if (s === null) continue; if (k < 5) { on += s; nOn++ } else { off += s; nOff++ } }
-      }
-      if (nOn < board.railGroups * 4) continue
-      const score = on / nOn - (nOff ? off / nOff : 0)
-      if (!best || score > best.score) best = { near: +near.toFixed(2), phase, score, seen: nOn }
-    }
-    return best && best.score > 0.3 ? best : null
+// What lies `along` columns after the first hole of a rail, as [u, holes outside the strip]. near and
+// phase are those of its middle; slant and stretch say by how much its two ends differ.
+export function railSpot({ near, phase, gap = 1, jump = 0, slant = 0, stretch = 0 }, groups, along, outer) {
+  const s = along / (groups * 6 - 2 + jump) - 0.5; return [phase + along + stretch * s, near + slant * s + (outer ? gap : 0), s]
+}
+// Columns from the first hole to hole k (from 0): one is left out after every five, one more where the rail is broken.
+export const railAlong = (k, groups, jump = 0) => k + Math.floor(k / 5) + (k >= groups * 2.5 ? jump : 0)
+
+// A spot tells where the inner row would begin if it were hole k of it, or of the outer one. In tenths of a hole.
+const LOW = 24, ROWS = 25, PERIOD = 60, NEAR = []
+for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (Math.hypot(x, y) <= 3) NEAR.push([x, y, 4 - Math.hypot(x, y)])
+const least = (rows, n, at) => solve(Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => rows.reduce((s, r) => s + r[i] * r[j], i && i === j ? 0.01 * rows.length : 0))), Array.from({ length: n }, (_, i) => rows.reduce((s, r) => s + r[i] * r[at], 0)))
+
+// points: the dark spots of the picture. Returns { top: { near, phase, ..., score }, bottom } in board units, or null per side.
+export function findRails({ gray, H, boardId, points }, width, height, place = (u, v) => [u, v]) {
+  const { columns, railGroups: groups, railStart } = BOARDS[boardId], beside = { top: [], bottom: [] }; if (!groups) return { top: null, bottom: null }
+  const examples = []; for (let c = 1; c < columns - 1; c += 2) for (const v of Object.values(ROW_V)) examples.push(place(c, v))
+  const look = makeLikeness(gray, width, height, H, examples), back = invert(H)
+  // Only spots that look like the holes of this strip count: letters, wires and the grain of the table do not.
+  for (const p of points) {
+    const [a, b] = apply(back, p.x, p.y), far = b < 0 ? -b : b - LAST_V; if (far < 2 || far > 6.5 || a < -4 || a > columns + 3 || !(look(a, b)?.shape > 0.5)) continue
+    let u = a, v = b; for (let k = 0; k < 2; k++) { const [x, y] = place(u, v); u += a - x; v += b - y }
+    beside[b < 0 ? 'top' : 'bottom'].push([u, b < 0 ? -v : v - LAST_V])
   }
-  return { top: side(-1), bottom: side(1) }
+  const side = (spots, edge, sign) => {
+    // Every half of the board votes on its own. What stands between two groups of five counts against.
+    const votes = [0, 1].map(() => new Float32Array(ROWS * PERIOD)); let best = null
+    for (const [u, d] of spots) for (let k = 0; k < 6; k++) for (const row of [0, 10]) {
+      const half = votes[groups > 5 && u > (columns - 1) / 2 ? 1 : 0], n = Math.round(10 * d) - row - LOW, p = Math.round(10 * (u - k)) + 60 * 9
+      for (const [x, y, w] of NEAR) if (n + y >= 0 && n + y < ROWS) half[(n + y) * PERIOD + (p + x) % PERIOD] += k < 5 ? w : -3 * w
+    }
+    for (const jump of groups > 5 ? [0, 1] : [0]) {
+      let most = 0, at = 0; for (let n = 0; n < ROWS; n++) for (let p = 0; p < PERIOD; p++) { const sum = votes[0][n * PERIOD + p] + votes[1][n * PERIOD + (p + 10 * jump) % PERIOD]; if (sum > most) { most = sum; at = n * PERIOD + p } }
+      const first = railStart - jump / 2 - 3; let rail = { near: (LOW + Math.floor(at / PERIOD)) / 10, phase: first + wrap((at % PERIOD) / 10 - first, 6), gap: 1, jump, slant: 0, stretch: 0 }, on = 0, nOn = 0, off = 0, nOff = 0
+      const each = visit => { for (let along = 0; along < groups * 6 - 1 + jump; along++) for (const outer of [0, 1]) visit(along, outer, wrap(along - (along >= groups * 3 ? jump : 0), 6) < 5) }
+      // Then the rail is pulled onto the spots it goes by.
+      for (const reach of [0.45, 0.3, 0.2]) {
+        const pairs = []; each((along, outer, hole) => { if (!hole) return; const [u, d, s] = railSpot(rail, groups, along, outer); let e = reach * reach, q = null; for (const m of spots) { const f = (m[0] - u) ** 2 + (m[1] - d) ** 2; if (f < e) { e = f; q = m } } if (q) pairs.push([1, s, outer, q[0] - u, q[1] - d]) })
+        if (pairs.length < 8) break
+        const [a, b] = least(pairs, 2, 3), [c, d, e] = least(pairs, 3, 4); rail = { ...rail, phase: rail.phase + a, stretch: rail.stretch + b, near: rail.near + c, slant: rail.slant + d, gap: rail.gap + e }
+      }
+      each((along, outer, hole) => { const [u, d] = railSpot(rail, groups, along, outer), s = look(...place(u, edge + sign * d)); if (!s) return; if (hole) { on += clampShape(s); nOn++ } else { off += clampShape(s); nOff++ } })
+      const score = nOn > 7 ? on / nOn - (nOff ? off / nOff : 0) : 0; if (score > (best ? best.score + 0.05 : 0.3)) best = { ...rail, score }
+    }
+    return best && Object.fromEntries(Object.entries(best).map(([key, x]) => [key, neat(x)]))
+  }
+  return { top: side(beside.top, 0, -1), bottom: side(beside.bottom, LAST_V, 1) }
 }
 
-// Rail holes repeat every six columns and start at a known column, so they also tell
-// whether the strip was placed a column or two too far along.
+// Rail holes repeat every six columns and start at a known column, so they also tell whether the
+// strip was placed a column or two too far along. Half a hole is no slip: some makers build them so.
 export function columnSlip(rails, boardId) {
   const expected = BOARDS[boardId].railStart, slips = []
-  for (const side of [rails.top, rails.bottom]) if (side) slips.push(Math.round(side.phase - expected))
+  for (const side of [rails.top, rails.bottom]) if (side) { const d = side.phase + side.jump / 2 - expected; slips.push(Math.sign(d) * Math.round(Math.max(0, Math.abs(d) - 0.2))) }
   return slips.length && slips.every(s => s === slips[0]) ? slips[0] : 0
 }
 
-// How red or blue is the printed line beside each rail row? Above 0 is red (plus),
-// below 0 is blue or black (minus). Lines lie on the outer side of each pair.
-export function railColours(frame, H, rails, columns, place = (u, v) => [u, v]) {
-  const { data, width, height } = frame
-  const tint = v => {
-    let sum = 0, n = 0
-    for (let u = 1; u < columns - 1; u += 0.5) {
-      const [x, y] = apply(H, ...place(u, v)), ix = x | 0, iy = y | 0
-      if (ix < 0 || iy < 0 || ix >= width || iy >= height) continue
-      const q = (iy * width + ix) * 4, r = data[q], g = data[q + 1], b = data[q + 2], m = Math.max(40, r, g, b)
-      sum += clip((r - Math.max(g, b)) / m) - clip((b - r) / m); n++
+// By how much is the inner one of the two printed lines of a rail redder than the outer one? In logarithms; 0 when
+// there is nothing to compare. Light and ink differ too much for a colour of its own: each line is held against the
+// plastic between the two rows, then against the other line. Black counts as minus, like blue.
+const LOG = Float32Array.from({ length: 256 }, (_, x) => Math.log(x + 8))
+export function railColours({ data, width, height }, H, rails, columns, place = (u, v) => [u, v]) {
+  const side = (rail, edge, sign) => {
+    if (!rail) return 0
+    const lean = [], t = new Float32Array(27)
+    for (let u = 0.5; u < columns - 1; u += columns / 32) {
+      const row = rail.near + rail.slant * (u / (columns - 1) - 0.5), ink = d => { const [x, y] = apply(H, ...place(u, edge + sign * (row + d))), i = Math.round(x), j = Math.round(y); return i < 0 || j < 0 || i >= width || j >= height ? null : [0, 1, 2].map(c => LOG[data[(j * width + i) * 4 + c]]) }
+      const plain = ink(rail.gap / 2); if (!plain) continue
+      // A line lies 0.45 to 1.25 holes beside its row and stands out from both of its sides. The edge of the board does not.
+      const line = way => {
+        for (let k = 0; k < 27; k++) { const c = ink(way < 0 ? -0.2 - k / 20 : rail.gap + 0.2 + k / 20); if (!c) { t[k] = NaN; continue } const [r, g, b] = c.map((x, i) => x - plain[i]); t[k] = r - (g + b) / 2 + 0.5 * Math.min(0, Math.max(r, g, b)) }
+        let red = 0, dark = 0; for (let k = 5; k < 22; k++) { const a = t[k] - t[k - 5], b = t[k] - t[k + 5]; if (a > 0 && b > 0) red = Math.max(red, Math.min(a, b)); if (a < 0 && b < 0) dark = Math.max(dark, Math.min(-a, -b)) } return Math.max(-1, Math.min(1, red - dark))
+      }
+      lean.push(line(-1) - line(1))
     }
-    return n > 12 ? sum / n : 0
+    return lean.length > 6 ? lean.sort((a, b) => a - b)[lean.length >> 1] : 0
   }
-  // The line lies between 0.5 and 1 hole beside its row: take the most coloured spot.
-  const line = (edge, sign, row, way) => { let best = 0; for (let d = 0.5; d <= 1; d += 0.08) { const t = tint(edge + sign * (row + way * d)); if (Math.abs(t) > Math.abs(best)) best = t } return best }
-  const side = (rail, edge, sign) => rail && { near: line(edge, sign, rail.near, -1), far: line(edge, sign, rail.near + 1, 1) }
   return { top: side(rails.top, 0, -1), bottom: side(rails.bottom, LAST_V, 1) }
 }
-const clip = v => Math.max(-0.3, Math.min(0.6, v))
 
 // The same rail seen after the board was turned by 180 degrees.
 export function turnRail(rail, boardId) {
   if (!rail) return rail
   const { columns, railGroups } = BOARDS[boardId]
-  return { ...rail, phase: columns - 1 - (rail.phase + railGroups * 6 - 2) }
+  return { ...rail, phase: columns - 1 - (rail.phase + railGroups * 6 - 2 + (rail.jump || 0)), slant: -(rail.slant || 0) }
 }

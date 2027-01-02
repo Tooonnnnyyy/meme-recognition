@@ -4,11 +4,11 @@ import { foundBy } from './read.js'
 
 const SIZES = [1600, 1280, 2000], BIG = 3200           // longest side: for finding, and for the magnifier
 
-// An <img> turns phone photos the right way up by itself.
+// An <img> turns phone photos the right way up by itself. What it cannot open may be an original from an iPhone.
 export async function openPhoto(source) {
   const url = typeof source === 'string' ? source : URL.createObjectURL(source); let image
-  try { image = await imageFrom(url) } finally { if (url !== source) URL.revokeObjectURL(url) }
-  const w = image.naturalWidth, h = image.naturalHeight, long = Math.max(w, h)
+  try { image = await imageFrom(url).catch(async error => { if (url === source) throw error; return (await import('./heic.js')).openHeic(source) }) } finally { if (url !== source) URL.revokeObjectURL(url) }
+  const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height, long = Math.max(w, h)
   const sheet = size => { const k = Math.min(1, size / long), canvas = Object.assign(document.createElement('canvas'), { width: Math.round(w * k), height: Math.round(h * k) }), c = canvas.getContext('2d', { willReadFrequently: size !== BIG }); c.imageSmoothingQuality = 'high'; c.drawImage(image, 0, 0, canvas.width, canvas.height); return canvas }
   const sizes = long > SIZES[1] ? SIZES.filter((s, k) => !k || s < long) : [long, long * 0.8], sheets = sizes.map(sheet)
   return { picture: sheets[0], big: sheet(BIG), frames: sheets.map(s => { const { data, width, height } = s.getContext('2d').getImageData(0, 0, s.width, s.height); return { data, width, height } }) }

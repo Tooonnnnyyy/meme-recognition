@@ -25,7 +25,7 @@ export function spotOf(id, { boardId = 'half', rails = null } = {}) {
     const { uno } = deskOf(boardId, rails)
     return { x: uno.left + pin[0] * MM, y: UNO.headerTop, z: uno.back + UNO.depth - pin[1] * MM }
   }
-  const place = holePlace(id, boardId, rails); if (!place) return null
+  const place = holePlace(id, boardId, rails, true); if (!place) return null
   return { x: place[0] - (BOARDS[boardId].columns - 1) / 2, y: 0, z: place[1] - LAST_V / 2 }
 }
 

@@ -14,6 +14,14 @@ test('a hole goes by what is printed on the board; a rail by its colour and its 
   const lying = { ...found, print: { by: -2, flipped: true, side: null } }; assert.equal(holeName(en, lying, 'a12'), 'j10'); assert.equal(holeName(en, lying, 'B-12'), 'the blue rail beside j'); assert.equal(holeName(en, null, 'c4'), 'c4')
 })
 
+test('where the printed lines beside a rail tell nothing, it goes by its place and not by a guessed colour', () => {
+  const plain = { ...found, seen: { rails: { top: { plus: 'near', sign: 'guessed' }, bottom: { plus: 'far', sign: 'seen' } } } }, lying = { ...plain, print: { by: 0, flipped: true, side: null } }
+  assert.equal(holeName(en, plain, 'T+3'), 'the inner row of holes beside j'); assert.equal(holeName(zh, plain, 'T-3'), 'j 旁边靠外的那排孔'); assert.equal(holeTag(en, plain, 'T+3'), 'inner'); assert.equal(holeTag(zh, plain, 'T-3'), '外排')
+  assert.equal(holeName(en, plain, 'B+3'), 'the red rail beside a'); assert.equal(holeName(en, lying, 'T-3'), 'the outer row of holes beside a'); assert.equal(holeName(en, lying, 'B+3'), 'the red rail beside j')
+  assert.equal(fromTo(zh, 'shift', plain, { end: 'ground', from: 'T-3', to: 'a16' }, true), '把接 GND 的线从 j 旁边靠外的那排孔挪到 a16。'); assert.equal(assumed(en, plain, { end: 'ground', hole: 'T-3' }, true), 'You could not see the GND wire, so I assume it is in the outer row of holes beside j.')
+  const fix = { reason: 'other-rail', from: 'T-3', to: 'T+5' }; assert.equal(whyWrong(en, fix, [], plain), 'These two places are not joined under the plastic.'); assert.equal(whyWrong(en, { ...fix, from: 'B-3', to: 'B+5' }, [], plain), 'The red line and the blue line are two separate rails.')
+})
+
 test('what to move where reads well in both languages, also between two rails', () => {
   assert.equal(fromTo(zh, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, true), '把灯的短脚从 c14 挪到 c15。'); assert.equal(fromTo(zh, 'shift', found, { end: 'ground', from: 'T-3', to: 'B-3' }, true), '把接 GND 的线从 j 旁边的蓝线挪到 a 旁边的蓝线。')
   assert.equal(fromTo(en, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, false), 'Move this leg of the LED from c14 to c15.')

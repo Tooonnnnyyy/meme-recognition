@@ -54,7 +54,7 @@ export function Numbers({ t, number, job, off, missed, finger, aimed, onSure, on
 export function Ask({ t, found, end, at, legsKnown, full, robbed, missed, finger, aimed, onSure, onHidden, onBack, onUnsure, onDone }) {
   const key = (end === 'long' || end === 'short') && !legsKnown ? `any-${end}` : end, touch = finger || aimed
   const hint = finger && aimed ? t('breadboard.sure.hint') : missed ? t('breadboard.missed') : robbed ? takenBy(t, found, robbed, legsKnown) : t(`breadboard.end.${key}.hint`)
-  return <><Title title={t(`breadboard.end.${key}`)}><p>{hint}{!touch && end === 'signal' && <> {t('breadboard.end.point')}</>}</p></Title>
+  return <><Title title={t(`breadboard.end.${key}`)}><p>{together(t, hint, !touch && end === 'signal' && t('breadboard.end.point'))}</p></Title>
     <div className="actions ask">{touch && <Sure t={t} found={found} aimed={aimed} onSure={onSure} />}{full && !touch && <button className="main" onClick={onDone}>{t('breadboard.done')}</button>}
       <button onClick={onHidden}>{t('breadboard.hidden')}</button>{end === 'long' && <button aria-pressed={!legsKnown} onClick={onUnsure}>{t('breadboard.unsure')}</button>}{full && touch && <button onClick={onDone}>{t('breadboard.done')}</button>}{!full && at > 0 && <button onClick={onBack}>{t('breadboard.back')}</button>}</div></>
 }

@@ -24,8 +24,12 @@ const touch = () => window.matchMedia('(pointer: coarse)').matches
 // Check my own board: one photo, six taps, one answer. shown: false while another page is open;
 // the photo and the marks wait here until the person comes back.
 export function Check({ head, shown = true }) {
-  const [shot, setShot] = useState(null), [trouble, setTrouble] = useState(null), turn = useRef(0)
-  const open = source => { const mine = ++turn.current; setTrouble(null); openPhoto(source).then(s => { if (mine === turn.current) setShot({ ...s, id: mine, sample: source === sampleUrl }) }, () => { if (mine === turn.current) setTrouble('file') }) }
+  const [shot, setShot] = useState(null), [trouble, setTrouble] = useState(null), [slow, setSlow] = useState(false), turn = useRef(0)
+  // slow: a large original from a phone takes a moment to open.
+  const open = source => {
+    const mine = ++turn.current, last = () => mine === turn.current, timer = setTimeout(() => { if (last()) setSlow(true) }, 400); setTrouble(null)
+    openPhoto(source).then(s => { if (last()) setShot({ ...s, id: mine, sample: source === sampleUrl }) }, () => { if (last()) setTrouble('file') }).finally(() => { clearTimeout(timer); if (last()) setSlow(false) })
+  }
   const again = useRef(null), pick = () => again.current.click()
   // A photo can be dropped or pasted anywhere on the page.
   useEffect(() => {
@@ -36,18 +40,18 @@ export function Check({ head, shown = true }) {
     return () => { removeEventListener('drop', drop); removeEventListener('dragover', over); removeEventListener('dragleave', over); removeEventListener('paste', paste); document.body.classList.remove('dropping') }
   }, [shown])
   return <div className="front check">
-    {shot ? <Board key={shot.id} shot={shot} head={head} onNew={pick} trouble={trouble} onCalm={() => setTrouble(null)} /> : <Start head={head} trouble={trouble} onPick={pick} onSample={() => open(sampleUrl)} />}
+    {shot ? <Board key={shot.id} shot={shot} head={head} onNew={pick} trouble={trouble} onCalm={() => setTrouble(null)} /> : <Start head={head} trouble={trouble} slow={slow} onPick={pick} onSample={() => open(sampleUrl)} />}
     <input ref={again} className="only-read" type="file" accept="image/*" tabIndex={-1} aria-hidden="true" onChange={e => { const [f] = e.target.files; e.target.value = ''; if (f) open(f) }} />
   </div>
 }
 
-function Start({ head, trouble, onPick, onSample }) {
+function Start({ head, trouble, slow, onPick, onSample }) {
   const t = useT(), finger = touch()
   return <>
     <div className="sample"><img src={sampleUrl} alt="" /><Credit of="start" /></div>
     <section className="note">
       <div className="say" aria-live="polite">
-        <h1>{t(trouble ? 'breadboard.file.title' : finger ? 'breadboard.start.title' : 'breadboard.start.choose')}</h1>
+        <h1>{t(trouble ? 'breadboard.file.title' : slow ? 'breadboard.file.opening' : finger ? 'breadboard.start.title' : 'breadboard.start.choose')}</h1>
         <p>{t(trouble ? 'breadboard.file.hint' : 'breadboard.start.hint')}</p>
         <p><small>{together(t, t('breadboard.start.stay'), !finger && t('breadboard.start.drop'))}</small></p>
       </div>

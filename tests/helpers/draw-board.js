@@ -13,28 +13,30 @@ function inked(text, a, b) {
   return k >= 0 && k < text.length && p >= 0 && p < 5 && q >= 0 && q < 7 && Boolean(DOTS[text[k]][Math.floor(q)] >> (4 - Math.floor(p)) & 1)
 }
 
-// H maps board (u, v) to pixels. Column 1 is at u = 0, row j at v = 0.
-export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near = 2.8, phase, redOutside = { top: false, bottom: true }, covered = () => false, print = 0, printed = [-1, 6], numbers = null, grain = 0, bend = 0 }) {
-  const { columns, railGroups, railStart } = BOARDS[boardId], start = phase ?? railStart, back = invert(H)
+// H maps board (u, v) to pixels. Column 1 is at u = 0, row j at v = 0. rails: what a side has of its
+// own, { near, phase, slant, jump }, or null where the rail is snapped off; lines: the two printed
+// colours, null for one that is not printed; light: what falls on everything.
+export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near = 2.8, phase, rails = {}, redOutside = { top: false, bottom: true }, lines: [red, blue] = [[214, 44, 50], [40, 92, 205]], light = null, covered = () => false, print = 0, printed = [-1, 6], numbers = null, grain = 0, bend = 0 }) {
+  const { columns, railGroups, railStart } = BOARDS[boardId], back = invert(H), sides = {}
+  for (const side of ['top', 'bottom']) { const bare = !railGroups || rails[side] === null, own = { near, phase: phase ?? railStart, slant: 0, jump: 0, ...rails[side] }; sides[side] = { ...own, bare, edge: bare ? 1.4 : own.near + 2 + Math.abs(own.slant) / 2 } }
   const data = new Uint8ClampedArray(width * height * 4).fill(255)
   const rail = (u, v) => {
-    if (!railGroups) return null
     for (const [side, edge, sign] of [['top', 0, -1], ['bottom', 11, 1]]) {
-      const d = sign * (v - edge)
+      const { bare, near, phase, slant, jump } = sides[side]; if (bare) continue
+      const d = sign * (v - edge) - slant * (u / (columns - 1) - 0.5)
       for (const [row, outer] of [[near, false], [near + 1, true]]) {
-        if (Math.abs(d - row) < 0.25) { const k = u - start, c = Math.round(k); if (Math.abs(k - c) < 0.25 && c >= 0 && c < railGroups * 6 - 1 && c % 6 !== 5) return [40, 40, 42] }
-        if (Math.abs(d - row - (outer ? 0.72 : -0.72)) < 0.09 && u > -0.3 && u < columns - 0.7) return redOutside[side] === outer ? [214, 44, 50] : [40, 92, 205]
+        if (Math.abs(d - row) < 0.25) { const along = u - phase, k = along - (along > railGroups * 3 - 0.5 ? jump : 0), c = Math.round(k); if (Math.abs(k - c) < 0.25 && c >= 0 && c < railGroups * 6 - 1 && c % 6 !== 5) return [40, 40, 42] }
+        const line = redOutside[side] === outer ? red : blue; if (line && Math.abs(d - row - (outer ? 0.72 : -0.72)) < 0.09 && u > -0.3 && u < columns - 0.7) return line
       }
     }
     return null
   }
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const [p, q] = bent(x, y, -bend, width, height), z = back[6] * p + back[7] * q + back[8], u = (back[0] * p + back[1] * q + back[2]) / z, v = (back[3] * p + back[4] * q + back[5]) / z
-    const edge = railGroups ? near + 2 : 1.4
     // Wood grain: short faint streaks all over the table.
     const streak = grain && ((Math.imul((x >> 2) + 7919 * ((y / 2) | 0), 2654435761) >>> 0) % 100) < grain
     let c = grain ? (streak ? [168, 156, 138] : [214, 203, 186]) : [96, 78, 64]
-    if (u > -1.3 && u < columns + 0.3 && v > -edge && v < 11 + edge) {
+    if (u > -1.3 && u < columns + 0.3 && v > -sides.top.edge && v < 11 + sides.bottom.edge) {
       c = [236, 233, 224]
       const i = Math.round(u), j = Math.round(v)
       if (i >= 0 && i < columns && ROWS.has(j) && Math.abs(u - i) < 0.25 && Math.abs(v - j) < 0.25) c = [38, 38, 40]
@@ -49,7 +51,7 @@ export function drawBoard({ boardId = 'half', width = 960, height = 540, H, near
       }
       if (covered(u, v)) c = [30, 110, 70]
     }
-    data.set(c, (y * width + x) * 4)
+    data.set(light ? c.map((x, k) => x * light[k]) : c, (y * width + x) * 4)
   }
   return { data, width, height }
 }

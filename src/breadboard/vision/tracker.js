@@ -1,30 +1,39 @@
 // Keeps hold of one board from frame to frame, always in the same frame of reference:
 // column 1 on the left, row j on top, as printed.
-import { LAST_V, getBoard, kindOf } from '../core/board.js'
+import { BOARDS, LAST_V, getBoard, kindOf } from '../core/board.js'
 import { fitHomography, apply } from './homography.js'
 import { census, findBoard, gridSlip, matchSpots, shiftGrid, slideColumns, spotsNear, turnAround } from './lattice.js'
-import { columnSlip, findRails, railColours, turnRail } from './rails.js'
+import { columnSlip, findRails, railAlong, railColours, railSpot, turnRail } from './rails.js'
 import { fitWarp } from './warp.js'
 
 const same = (u, v) => [u, v]
-const PLUS_BY_DEFAULT = { top: 'near', bottom: 'far' }
-// Which row of a rail is plus: the red one, or what most makers do when no colour shows.
-const plusOf = (lean, side) => (Math.abs(lean) < 0.05 ? PLUS_BY_DEFAULT[side] : lean > 0 ? 'near' : 'far')
-const leanOf = tint => (tint ? Math.max(-1, Math.min(1, tint.near - tint.far)) : 0)
+const PLUS_BY_DEFAULT = { top: 'near', bottom: 'far' }, OTHER = { top: 'bottom', bottom: 'top', near: 'far', far: 'near' }
 
-// The rails beside a grid that is known to be right.
-export function railsBeside(frame, { gray, H, columns, boardId }, place) {
-  const rails = findRails({ gray, H, boardId }, frame.width, frame.height, place), tint = railColours(frame, H, rails, columns, place)
-  return Object.fromEntries(['top', 'bottom'].map(side => [side, rails[side] && { ...rails[side], plus: plusOf(leanOf(tint[side]), side) }]))
+// Which row is plus, by the printed lines. On all boards looked at the lines of both rails come in the same order from
+// one edge to the other, so a faint pair goes by the clearer one.
+const CLEAR = 0.2
+const plusOf = (lean, side) => { const own = lean[side], both = own - lean[OTHER[side]], way = Math.abs(own) > CLEAR ? own : Math.abs(both) > CLEAR ? both : 0; return way ? (way > 0 ? 'near' : 'far') : null }
+
+// The rails as the page gets them. Both of a board are alike, so one that cannot be seen is taken to lie like the other.
+// sign: 'seen' when the printed lines tell plus from minus, 'guessed' when it is only what most makers do.
+function signed(rails, lean, boardId) {
+  const { railGroups, railStart } = BOARDS[boardId]
+  return Object.fromEntries(['top', 'bottom'].map(side => {
+    const own = rails[side], { near = 2.8, phase = railStart, gap = 1, jump = 0 } = rails[OTHER[side]] || {}, plus = plusOf(lean, side)
+    return [side, railGroups ? { ...(own || { near, phase, gap, jump, slant: 0, stretch: 0, score: 0 }), plus: plus || PLUS_BY_DEFAULT[side], sign: own && plus ? 'seen' : 'guessed' } : null]
+  }))
 }
 
-// Where a hole is on this very board, in board units. Rails differ from maker to maker.
-export function holePlace(id, boardId = 'half', rails = null) {
+// The rails beside a grid that is known to be right.
+export function railsBeside(frame, { gray, H, columns, boardId, points }, place) { const rails = findRails({ gray, H, boardId, points }, frame.width, frame.height, place); return signed(rails, railColours(frame, H, rails, columns, place), boardId) }
+
+// Where a hole is on this very board, in board units. Rails differ from maker to maker. straight: leave out how
+// askew they are in the photo.
+export function holePlace(id, boardId = 'half', rails = null, straight = false) {
   const hole = getBoard(boardId).byId.get(id); if (!hole) return null
   if (hole.kind !== 'rail') return [hole.u, hole.v]
-  const side = id[0] === 'T' ? 'top' : 'bottom', rail = rails?.[side], near = rail?.near ?? 2.8, plus = rail?.plus || PLUS_BY_DEFAULT[side]
-  const row = (id[1] === '+') === (plus === 'near') ? near : near + 1, k = +id.slice(2) - 1
-  return [(rail?.phase ?? kindOf(boardId).railStart) + k + Math.floor(k / 5), side === 'top' ? -row : LAST_V + row]
+  const side = id[0] === 'T' ? 'top' : 'bottom', { railGroups, railStart } = kindOf(boardId), rail = { near: 2.8, phase: railStart, plus: PLUS_BY_DEFAULT[side], ...rails?.[side], ...(straight && { slant: 0, stretch: 0 }) }
+  const [u, far] = railSpot(rail, railGroups, railAlong(+id.slice(2) - 1, railGroups, rail.jump), (id[1] === '+') !== (rail.plus === 'near')); return [u, side === 'top' ? -far : LAST_V + far]
 }
 export const holeSpot = (seen, id) => { const p = holePlace(id, seen.boardId, seen.rails); return p && apply(seen.H, ...seen.place(...p)) }
 
@@ -75,8 +84,7 @@ export class BoardTracker {
     if (now.fresh || this.age < 6 || this.age % 12 === 0) this.look(frame, now)
     this.age++
     this.last = now
-    const rail = side => this.rails[side] && { ...this.rails[side], plus: plusOf(this.plus[side], side) }
-    return { H: now.H, place: now.place, columns: now.columns, boardId: now.boardId, rails: { top: rail('top'), bottom: rail('bottom') }, generation: this.generation, spots: now.spots.length, hidden: now.hidden, pitch: pitchOf(now.H, now.columns), sure: Math.abs(this.turn) > 0.5 }
+    return { H: now.H, place: now.place, columns: now.columns, boardId: now.boardId, rails: signed(this.rails, this.plus, now.boardId), generation: this.generation, spots: now.spots.length, hidden: now.hidden, pitch: pitchOf(now.H, now.columns), sure: Math.abs(this.turn) > 0.5 }
   }
 
   search(frame) {
@@ -98,10 +106,10 @@ export class BoardTracker {
     if (slip) { this.move(now, slideColumns(now.H, slip)); for (const side of [rails.top, rails.bottom]) if (side) side.phase -= slip }
     const keep = (a, b) => (b && (!a || b.score > a.score * 0.8) ? b : a)
     this.rails = { top: keep(this.rails.top, rails.top), bottom: keep(this.rails.bottom, rails.bottom) }
-    const tint = railColours(frame, now.H, rails, now.columns, now.place), lean = side => leanOf(tint[side])
-    this.plus.top += lean('top'); this.plus.bottom += lean('bottom')
+    const lean = railColours(frame, now.H, rails, now.columns, now.place), way = lean.top - lean.bottom
+    for (const side of ['top', 'bottom']) this.plus[side] = this.plus[side] && lean[side] ? (this.plus[side] + lean[side]) / 2 : this.plus[side] || lean[side]
     // Most makers print red inside on the j side and outside on the a side.
-    this.turn += Math.max(-1, Math.min(1, lean('top') - lean('bottom')))
+    if (Math.abs(way) > CLEAR) this.turn += Math.sign(way)
     if (this.turn < -0.5) this.turnRound(now)
   }
 

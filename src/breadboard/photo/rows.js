@@ -1,9 +1,8 @@
 // The rows of the board in the photo: which of them really have holes, and how they are
 // counted on the board itself.
 import { BOARDS, LAST_V } from '../core/board.js'
-import { toGray } from '../vision/holes.js'
 import { fitHomography } from '../vision/homography.js'
-import { settle } from '../vision/lattice.js'
+import { settle, spotsNear } from '../vision/lattice.js'
 import { railsBeside } from '../vision/tracker.js'
 import { fitWarp } from '../vision/warp.js'
 import { foundBy, renamed } from './read.js'
@@ -68,7 +67,13 @@ export function holeToAsk({ lens, boardId, columns }, { width, height }) {
 
 // Close-ups of a long board can pass for a short one and the other way round. Holes that go
 // on beyond the grid, or a grid that goes on beyond the holes, tell. known: somebody has read the numbers.
+// Rails repeat every six rows: after rows were counted anew they may have to begin with another group of five.
 export function resized(found, frame, known) {
+  const now = fitted(found, frame, known), { railStart } = BOARDS[now.boardId], { top, bottom } = now.seen.rails || {}
+  return [top, bottom].some(r => r && Math.abs(r.phase + r.jump / 2 - railStart) > 2) ? withRails(now.seen, frame, now) : now
+}
+
+function fitted(found, frame, known) {
   const { boardId, columns } = found; if (!BOARDS[boardId].railGroups) return found
   const rows = rowsSeen(frame, found.lens, -40, columns + 10), holes = u => rows.get(u) !== null && rows.get(u) >= HOLES, bare = u => rows.get(u) !== null && rows.get(u) <= BARE
   const count = (test, from, to) => { let n = 0; for (let u = from; u <= to; u++) if (test(u)) n++; return n }
@@ -82,8 +87,12 @@ export function resized(found, frame, known) {
 }
 
 // The same grid on a short board: nothing moves, it only ends sooner.
-function cut(found, frame) {
-  const { columns } = BOARDS.half, seen = { ...found.seen, columns, boardId: 'half' }; return foundBy({ ...seen, rails: railsBeside(frame, { ...seen, gray: toGray(frame.data, frame.width * frame.height) }, found.lens.bend) }, found.sure)
+const cut = (found, frame) => withRails({ ...found.seen, columns: BOARDS.half.columns, boardId: 'half' }, frame, found)
+
+// Rows that are known to be right, and the rails that lie beside them.
+function withRails(seen, frame, { lens, sure }) {
+  let pitch = 0; for (let u = 0; u < seen.columns; u += 3) for (const v of [0, LAST_V]) { const [x, y] = lens.at(u, v); if (x > 0 && y > 0 && x < frame.width && y < frame.height) pitch = Math.max(pitch, lens.pitch(u, v)) }
+  return foundBy({ ...seen, rails: railsBeside(frame, { ...seen, ...spotsNear(frame, Math.max(3, Math.round(pitch / 2))) }, lens.bend) }, sure)
 }
 
 // The short grid moved on by some rows and made longer. It stays where it is; only the rows
@@ -92,6 +101,6 @@ function laidOn(found, frame, by) {
   const { columns } = BOARDS.full, boardId = 'full', start = by ? renamed(found, { turned: false, by }) : found, fine = settle(frame, start.seen.H, columns, true); if (!fine) return null
   const own = [...rowsSeen(frame, start.lens, by, by + found.columns - 1)].filter(([, share]) => share !== null).map(([u]) => u), holes = [...own.flatMap(u => STRIPS.map(v => [u, v, ...start.lens.at(u, v)])), ...fine.spots.filter(([u]) => u < by || u >= by + found.columns)]
   const H = fitHomography(holes.map(([u, v]) => [u, v]), holes.map(([, , x, y]) => [x, y])), place = H && fitWarp(H, columns, holes, 0.5); if (!H) return null
-  const rails = railsBeside(frame, { gray: fine.gray, H, columns, boardId }, place || undefined), { width, height } = frame, next = foundBy({ H, columns, boardId, rails, width, height, warp: place?.data ?? null, print: found.print }, found.sure)
+  const rails = railsBeside(frame, { ...fine, H, columns, boardId }, place || undefined), { width, height } = frame, next = foundBy({ H, columns, boardId, rails, width, height, warp: place?.data ?? null, print: found.print }, found.sure)
   return own.every(u => [0, LAST_V].every(v => { const [x, y] = start.lens.at(u, v), [p, q] = next.lens.at(u, v); return Math.hypot(x - p, y - q) < 0.3 * start.lens.pitch(u, v) })) ? next : null
 }

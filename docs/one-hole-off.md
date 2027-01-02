@@ -64,7 +64,10 @@ as a good sign, not as proof.
 ## What it cannot do
 
 Other circuits; chips; the end of a wire in the Arduino; a leg that is not pushed in; the long leg of an LED (it asks);
-wrong code. HEIC files do not open in Chrome.
+wrong code.
+
+iPhone originals (HEIC): the page takes the file apart itself and hands the pieces to the browser's film decoder. Chrome on a
+Mac has one, but nobody has tried it there yet. Where there is none, the page asks for a JPEG.
 
 ## Where things are
 

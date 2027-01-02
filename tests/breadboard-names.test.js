@@ -7,12 +7,17 @@ const plain = { boardId: 'full', columns: 63 }
 const lying = { ...plain, print: { by: -2, flipped: true, side: 'top' } }
 
 test('a hole is called what is printed beside it, a rail by its line', () => {
-  assert.deepEqual(printed(plain, 'f27'), { row: 'f', number: 27 }); assert.deepEqual(printed(plain, 'B-12'), { rail: 'B-' })
+  assert.deepEqual(printed(plain, 'f27'), { row: 'f', number: 27 }); assert.deepEqual(printed(plain, 'B-12'), { rail: 'B-', place: null })
+})
+
+test('a rail whose lines could not be told apart goes by its place: nearer the rows or at the edge', () => {
+  const guess = plus => ({ ...plain, seen: { rails: { top: { sign: 'guessed', plus }, bottom: { sign: 'seen', plus: 'near' } } } }), at = (found, id) => printed(found, id).place
+  assert.equal(at(guess('near'), 'T+3'), 'inner'); assert.equal(at(guess('near'), 'T-3'), 'outer'); assert.equal(at(guess('far'), 'T+3'), 'outer'); assert.equal(at(guess('far'), 'T-3'), 'inner'); assert.equal(at(guess('far'), 'B+3'), null)
 })
 
 test('on a board that is read lying down, a is the row at the top, and so are its rails', () => {
   assert.deepEqual(printed(lying, 'j12'), { row: 'a', number: 10 }); assert.deepEqual(printed(lying, 'a12'), { row: 'j', number: 10 }); assert.deepEqual(printed(lying, 'f12'), { row: 'e', number: 10 })
-  assert.deepEqual(printed(lying, 'T+3'), { rail: 'B+' })
+  assert.deepEqual(printed(lying, 'T+3'), { rail: 'B+', place: null })
 })
 
 test('where a printed number stands', () => {
