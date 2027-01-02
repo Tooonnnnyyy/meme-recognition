@@ -90,12 +90,15 @@ function bareBefore(found, { turned, by }, frame) {
 export function asPrinted(found, names, frame = null) {
   let way = names, offset = 0, side = null, total = null
   if (names.twoWay) {
-    // Two rows of numbers for two ways to hold it: the one that stands upright in the photo says where a is. On a
-    // standing board none does; there the letters at the near end are read from the left, so a comes first.
-    const middle = (found.columns - 1) / 2, [over, down] = found.lens.at(middle, 6).map((p, k) => p - found.lens.at(middle, 5)[k]), foot = Math.abs(down) > 0.3 * Math.abs(over) ? down : over, feet = w => (w.turned ? -foot : foot), sum = names.top.by + names.bottom.by
-    side = feet(names.top) >= feet(names.bottom) ? 'top' : 'bottom'; way = { ...names[side], wide: true }; offset = sum % 2 ? way.by : sum / 2
+    // Two sets of numbers for two ways to hold it. The letters stand at both ends, each time with the a on the side whose
+    // numbers begin there: if the photo shows only one end, they count. Otherwise the numbers that stand upright in it say
+    // where a is. On a standing board none do; there the letters at the near end are read from the left, so a comes first.
+    const last = found.columns - 1, [over, down] = found.lens.at(last / 2, 6).map((p, k) => p - found.lens.at(last / 2, 5)[k]), foot = Math.abs(down) > 0.3 * Math.abs(over) ? down : over, feet = w => (w.turned ? -foot : foot)
+    // The two numbers of a row add up to the same everywhere. That tells how long the board is and how many rows lie before number 1.
+    total = last + 2 + names.top.by + names.bottom.by; const before = total - 1 - BOARDS[total > BOARDS.half.columns + 4 ? 'full' : found.boardId].columns, start = w => (before % 2 ? w.by : before / 2)
+    const begins = (w, v) => Boolean(frame) && shownIn(found.lens, frame)(w.turned ? last + w.by - start(w) : start(w) - w.by, v), top = begins(names.top, 0), bottom = begins(names.bottom, LAST_V)
+    side = (top === bottom ? feet(names.top) >= feet(names.bottom) : top) ? 'top' : 'bottom'; way = { ...names[side], wide: true }; offset = start(way)
     if (way.turned) side = side === 'top' ? 'bottom' : 'top'
-    total = found.columns + 1 + sum
   } else if (found.columns >= BOARDS.full.columns && (way.by === -1 || way.by === -2) && !bareBefore(found, way, frame)) offset = way.by    // some long boards count from the second or third row
   const right = counted(found, { turned: way.turned, by: way.by - offset, least: names.least }, frame)
   // Numbers that are read along a lying board go with an a at the top, on every board looked at.

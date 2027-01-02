@@ -55,12 +55,49 @@ test('a longer grid follows the holes to its end where parts leave only two of e
   }
 })
 
+test('one line of holes left open beside a module is enough to count the rows behind it', () => {
+  // Rows 19 to 36 are known, the board goes on to row 1. The rows between lie under a module with dots all over it, and the
+  // first grid leads more than a row astray: with the wrong count it fits the open rows behind the module as well.
+  const wide = { width: 1400, height: 800 }, lines = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11], middle = 26.5
+  for (const [astray, first, open, seed, bend] of [[-0.0022, 3, [10, 11], 1, 0.03], [0.0022, 6, [10, 11], 1, 0.03], [0.0022, 6, [0, 11], 1, 0.03], [0.0022, 6, [11], 2, 0.03], [-0.0022, 3, [11], 0, 0.03]]) {
+    const some = (i, j) => ((Math.imul(i * 73856093 ^ j * 19349663 ^ seed * 83492791, 2654435761) >>> 0) % 1000) / 1000
+    const dot = (u, v) => { for (let i = Math.floor(u) - 1; i <= u + 1; i++) for (let j = Math.floor(v) - 1; j <= v + 1; j++) if (seed && some(i, j) < 0.5 && Math.hypot(u - i - some(i + 99, j), v - j - some(i, j + 99)) < 0.22) return true; return false }
+    const H = view({ ...wide, boardId: 'full', pitch: 32, tilt: 0.1, dx: 430 }), covered = (u, v) => Math.round(u) >= first && Math.round(u) < 18 && v > -0.6 && v < 11.6 && !open.includes(Math.round(v)) && (dot(u, v) ? [42, 38, 24] : [214, 208, 190]), frame = drawBoard({ ...wide, boardId: 'full', H, bend, covered }), real = (u, v) => bent(...at(H, u, v), bend, wide.width, wide.height)
+    const known = Array.from({ length: 18 }, (_, k) => 18 + k).filter(u => lines.every(v => { const [x, y] = real(u, v); return x > 8 && y > 8 && x < wide.width - 8 && y < wide.height - 8 })), own = known.map(u => lines.map(v => [u, v, ...real(u, v)])).flat()
+    const some4 = [0, 4, 7, 11], held = known.map(u => some4.map(v => [u, v])).flat(), ends = some4.map(v => [0, v]), guess = fitHomography([...held, ...ends], [...held.map(([u, v]) => real(u, v)), ...some4.map(v => real(astray * (middle * middle - 36), v))])
+    const { H: G, place } = prolonged(frame, { H: guess, bend: (u, v) => [u, v] }, own, 63); let most = [0]
+    for (let u = 0; u < first; u++) for (const v of lines) { const d = off(at(G, ...(place ? place(u, v) : [u, v])), real(u, v)) / 32; if (d > most[0]) most = [d, u, v] }
+    assert.ok(most[0] < 0.3, `astray ${astray}, lines ${open} open, dots ${seed}: ${most[0].toFixed(2)} holes off at ${most.slice(1)}`)
+  }
+})
+
+test('where a part leaves only every other hole of two lines open, the rows are counted along them all the same', () => {
+  const lines = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]
+  for (const [bend, tilt, open] of [[0.03, 0.2, [0, 11]], [0.03, -0.2, [10, 11]], [0.05, 0.2, [3, 8]]]) {
+    const H = view({ ...size, boardId: 'full', pitch: 20, tilt }), covered = (u, v) => Math.round(u) >= 30 && v > -0.6 && v < 11.6 && (!open.includes(Math.round(v)) || Math.round(u) % 2 === 1), frame = drawBoard({ ...size, boardId: 'full', H, bend, covered }), real = (u, v) => lensed(H, u, v, bend)
+    const four = Array.from({ length: 30 }, (_, u) => [0, 4, 7, 11].map(v => [u, v])).flat(), guess = fitHomography(four, four.map(([u, v]) => real(u, v))), own = Array.from({ length: 30 }, (_, u) => lines.map(v => [u, v, ...real(u, v)])).flat()
+    const { H: G, place } = prolonged(frame, { H: guess, bend: (u, v) => [u, v] }, own, 63); let most = [0]; for (let u = 0; u < 63; u++) for (const v of lines) { const d = off(at(G, ...place(u, v)), real(u, v)) / 20; if (d > most[0]) most = [d, u, v] }
+    assert.ok(most[0] < 0.3, `bend ${bend}, lines ${open} open: ${most[0].toFixed(2)} holes off at ${most.slice(1)}`)
+  }
+})
+
+test('where the lines go on behind some rows that lie wholly under a part, the rows are still counted right', () => {
+  // Rows 1 to n are known, then only some lines are open up to row a, then nothing for a few rows, then the whole board.
+  const lines = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11]
+  for (const [bend, tilt, n, a, rows, open] of [[0.02, 0.2, 36, 50, 3, [0, 11]], [0.03, -0.2, 36, 50, 3, [10, 11]], [0.05, -0.2, 36, 50, 3, [3]], [0.05, 0.2, 36, 50, 3, [10, 11]], [0.05, 0.2, 30, 40, 3, [0, 11]]]) {
+    const H = view({ ...size, boardId: 'full', pitch: 20, tilt }), covered = (u, v) => { const r = Math.round(u); return v > -0.6 && v < 11.6 && (r >= a ? r < a + rows : r >= n && !open.includes(Math.round(v))) }, frame = drawBoard({ ...size, boardId: 'full', H, bend, covered }), real = (u, v) => lensed(H, u, v, bend)
+    const four = Array.from({ length: n }, (_, u) => [0, 4, 7, 11].map(v => [u, v])).flat(), guess = fitHomography(four, four.map(([u, v]) => real(u, v))), own = Array.from({ length: n }, (_, u) => lines.map(v => [u, v, ...real(u, v)])).flat()
+    const { H: G, place } = prolonged(frame, { H: guess, bend: (u, v) => [u, v] }, own, 63); let most = [0]; for (let u = 0; u < 63; u++) for (const v of lines) { const d = off(at(G, ...place(u, v)), real(u, v)) / 20; if (d > most[0]) most = [d, u, v] }
+    assert.ok(most[0] < 0.3, `bend ${bend}, lines ${open} open to row ${a}, ${rows} rows covered: ${most[0].toFixed(2)} holes off at ${most.slice(1)}`)
+  }
+})
+
 test('dots on a part over the last rows do not lead the grid away', () => {
   // A plate with dark dots all over it, as big as holes but in no order, lies on rows 17 to 30.
   const H = view({ ...size, pitch: 24, tilt: 0.1 }), lines = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11], own = Array.from({ length: 16 }, (_, u) => lines.map(v => [u, v, ...at(H, u, v)])).flat()
-  for (const seed of [1, 2, 5, 23]) {
+  for (const [seed, share] of [[1, 0.4], [2, 0.4], [5, 0.4], [6, 0.4], [13, 0.4], [23, 0.4], [14, 0.55]]) {
     const some = (i, j) => ((Math.imul(i * 73856093 ^ j * 19349663 ^ seed * 83492791, 2654435761) >>> 0) % 1000) / 1000
-    const dot = (u, v) => { for (let i = Math.floor(u) - 1; i <= u + 1; i++) for (let j = Math.floor(v) - 1; j <= v + 1; j++) if (some(i, j) < 0.4 && Math.hypot(u - i - some(i + 99, j), v - j - some(i, j + 99)) < 0.24) return true; return false }
+    const dot = (u, v) => { for (let i = Math.floor(u) - 1; i <= u + 1; i++) for (let j = Math.floor(v) - 1; j <= v + 1; j++) if (some(i, j) < share && Math.hypot(u - i - some(i + 99, j), v - j - some(i, j + 99)) < 0.24) return true; return false }
     const frame = drawBoard({ ...size, H, covered: (u, v) => u > 15.5 && u < 29.6 && v > -0.6 && v < 11.6 && (dot(u, v) ? [45, 45, 48] : [214, 208, 190]) }), long = prolonged(frame, { H, bend: (u, v) => [u, v] }, own, 30)
     const [d, u, v] = worst(foundBy({ H: long.H, columns: 30, boardId: 'half', rails: null, ...size, warp: long.place?.data ?? null }, true), (u, v) => at(H, u, v), size); assert.ok(d < 0.3, `dots ${seed}: ${d} holes off at ${u},${v}`)
   }
@@ -209,6 +246,8 @@ test('a rail that is broken in the middle is broken there under new numbers as w
 // Upright digits on a board that lies, numbers two behind the rows, and the other side on its head.
 const both = ({ row, side }) => { const n = side === 'top' ? row - 2 : 62 - row; return n >= 0 && n % 5 === 0 ? { text: String(n), read: side === 'top' ? [1, 0] : [-1, 0], down: side === 'top' ? [0, 1] : [0, -1] } : false }
 
+const holeAt = (found, [x, y]) => BOARDS[found.boardId] && getBoard(found.boardId).holes.find(({ id, kind }) => kind !== 'rail' && off(found.lens.hole(id), [x, y]) < 6)?.id
+
 test('a board with two ways to hold it goes by the numbers that stand upright in the photo', () => {
   for (const angle of [0, Math.PI]) {
     const H = view({ ...size, boardId: 'full', pitch: 21, angle }), frame = drawBoard({ ...size, boardId: 'full', H, numbers: both }), found = findInPhoto(() => frame, { sizes: [1400] }), names = readPrint(model, frame, found.lens, found.boardId); assert.ok(names?.twoWay)
@@ -218,6 +257,23 @@ test('a board with two ways to hold it goes by the numbers that stand upright in
     const shown = right.lens.at(rowAt(right, right.print.side, 10), right.print.side === 'top' ? 0 : 11); assert.ok(off(shown, at(H, u, v)) < 5)
     // What is printed beside a hole is what it is called, on both sides.
     for (const row of [7, 12, 27, 42, 57]) for (const side of ['top', 'bottom']) assert.equal(printed(right, hole(row - 1, side === 'top' ? 0 : 11)).number, +both({ row, side }).text, `${side}, row ${row}`)
+  }
+})
+
+test('a grid that lies on thirty rows in the middle of a board with two sets of numbers gets the other rows as well', () => {
+  for (const from of [12, 13]) {
+    const H = view({ ...size, boardId: 'full', pitch: 21 }), frame = drawBoard({ ...size, boardId: 'full', H, numbers: both }), middle = grid(slideColumns(H, from), 'half'), names = readPrint(model, frame, middle.lens, 'half'); assert.ok(names?.twoWay)
+    const right = asPrinted(middle, names, frame); assert.equal(right?.boardId, 'full'); assert.ok(worst(right, (u, v) => at(H, u, v), size)[0] < 0.1)
+    for (const row of [2, 12, 42, 62]) for (const [side, v] of [['top', 0], ['bottom', 11]]) assert.equal(printed(right, holeAt(right, at(H, row - 1, v))).number, side === 'top' ? row - 2 : 62 - row, `${side}, row ${row}`)
+  }
+})
+
+test('on a board with two sets of numbers the letters are those of the end that the photo shows', () => {
+  // The letters stand at both ends, each time with the a on the side whose numbers begin there.
+  for (const [dx, row, top] of [[-500, 52, 'j'], [500, 12, 'a'], [0, 32, 'a']]) for (const angle of [0, Math.PI]) {
+    const H = view({ ...size, boardId: 'full', pitch: 21, dx: angle ? -dx : dx, angle }), frame = drawBoard({ ...size, boardId: 'full', H, numbers: both }), found = findInPhoto(() => frame, { sizes: [1400] }), names = readPrint(model, frame, found.lens, found.boardId); assert.ok(names?.twoWay, `${dx}`)
+    // Turned by half a turn the whole photo is another one, but the end that it shows is the same.
+    const right = asPrinted(found, names, frame), [up, down] = [0, 11].map(v => printed(right, holeAt(right, at(H, row - 1, v)))); assert.deepEqual([up, down], [{ row: dx || !angle ? top : 'j', number: row - 2 }, { row: (dx || !angle ? top : 'j') === 'a' ? 'j' : 'a', number: 62 - row }], `${dx} ${angle}`)
   }
 })
 

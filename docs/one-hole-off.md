@@ -57,6 +57,9 @@ label files before; it showed nothing of them.)
 | It finds nothing and asks for the four corners | 11. Nine of them are steep, blurred or very small |
 | It takes a picture without a board for one | 0 of 8 |
 
+The two faults were repaired afterwards: behind a module the rows are now counted along the holes beside it, and the letters
+are those of the end that the photo shows. Read again, all 24 are right. But these photos are known now, so that is no exam.
+
 **Ten photos labelled by hand**, looked at many times while the program was built. The program finds all ten boards. On one
 it cannot read the row numbers and asks.
 
@@ -107,8 +110,8 @@ On a crowded board the last part of a wire's line can follow a neighbour. The ad
 out from the six holes alone.
 
 Boards with two sets of numbers carry their letters twice as well, once at each end and the other way round. So every hole
-has two printed names there. The page takes one for the whole photo; where only one end or one half of such a board is in the
-picture, that can be the one that is out of sight. The rings and the metal strips are right all the same.
+has two printed names there. The page takes one for the whole photo: that of the end in the picture, and if both ends are in
+it, or neither, that of the numbers that stand upright. Somebody who holds the board the other way round reads the other one.
 
 Where an end of the board is hidden and no row number can be read, the page may count a few rows too many there: 4 times in 176
 pictures with an end or the middle cut off or covered. The metal strips under the real holes are still right. Of the 43 boards

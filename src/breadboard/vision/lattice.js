@@ -260,29 +260,34 @@ export function rowsBetween(frame, H, corners) {
 
 // Beyond the rows that are known a grid is only a guess: a lens can carry the end of a long board more than a row off it.
 // So from row `from` on towards one end (d: 1 or -1) each row is sought where the last ones lay, even if parts leave only a
-// hole or two of it open. Dots on a part or on the table lead astray. So the way counts only if it meets clearly more holes
-// than the grid does as it lies, and if they lie on it in line, not just near it. Gives the last row with a hole, and the
+// hole or two of it open. Dots on a part or on the table could lead astray, and behind a part a grid that is a whole row off
+// fits as well as the right one. What counts the rows is a line that has its next hole in every row: dots do not do that for
+// long. So the way counts only if it carries on clearly more holes than the grid does as it lies. Gives the last row, and the
 // holes: every row weighs alike, or the full rows would pull the others off.
-const NEAR = 0.3, EMPTY = 7, MORE = 6, LINE = 0.15, NEAT = 0.75        // in holes; rows without any; holes; in holes; share of them
+const NEAR = 0.3, LINE = 0.15, EMPTY = 7, MORE = 6        // in holes; in holes; rows without any; holes
+const ALL = Object.values(ROW_V).map(v => ({ v, x: 0, y: 0 }))
+// One or two rows before, the same line had a hole, and it lay in the same way.
+const carried = (here, before) => here.filter(s => before.some(row => row.some(r => r.v === s.v && Math.hypot(s.x - r.x, s.y - r.y) < LINE)))
 function goOn(H, columns, points, bend, from, d) {
-  const back = invert(H), lines = Object.values(ROW_V), at = new Map(), way = []; let du = 0, dv = 0, su = 0, sv = 0, empty = 0, on = 0, off = 0, neat = 0
+  const back = invert(H), at = new Map(), rows = []; let du = 0, dv = 0, su = 0, sv = 0, empty = 0
   for (const p of points) {
     const [s, t] = apply(back, p.x, p.y); let a = s, b = t; for (let k = 0; k < 4; k++) { const [x, y] = bend(a, b); a += s - x; b += t - y }
     const u = Math.round(a); if (!at.has(u)) at.set(u, []); at.get(u).push({ p, a, b })
   }
-  const row = (u, du, dv) => lines.flatMap(v => {
-    let best = null; for (const k of [-1, 0, 1]) for (const { p, a, b } of at.get(Math.round(u + du) + k) || []) { const e = Math.hypot(a - u - du, b - v - dv); if (e < (best?.e ?? NEAR)) best = { e, v, p, du: a - u - du, dv: b - v - dv } }
+  const row = (u, du, dv) => ALL.flatMap(({ v }) => {
+    let best = null; for (const k of [-1, 0, 1]) for (const { p, a, b } of at.get(Math.round(u + du) + k) || []) { const x = a - u - du, y = b - v - dv, e = Math.hypot(x, y); if (e < (best?.e ?? NEAR)) best = { e, v, p, x, y } }
     return best || []
   })
+  const line = () => ({ last: [ALL, ALL], holes: 0, to: from }), way = line(), grid = line()
+  const add = (c, u, here) => { const n = carried(here, c.last).length; c.last = [here, c.last[0]]; c.holes += n; if (n) c.to = u }
   for (let u = from + d; u >= 0 && u < columns && empty < EMPTY; u += d) {
-    du += su; dv += sv; const here = row(u, du, dv), mean = k => here.reduce((sum, s) => sum + s[k], 0) / (here.length + 1.5)
-    const a = mean('du'), b = mean('dv'); du += a; dv += b
+    du += su; dv += sv; const here = row(u, du, dv), mean = k => here.reduce((sum, s) => sum + s[k], 0) / (here.length + 1.5), a = mean('x'), b = mean('y')
+    du += a; dv += b; for (const s of here) { s.x -= a; s.y -= b }
     if (here.length) { su += a / 4; sv += b / 4; empty = 0 } else { su *= 0.9; sv *= 0.9; empty++ }
-    if (Math.hypot(du, dv) > 0.2) { on += here.length; off += row(u, 0, 0).length; neat += here.filter(s => Math.hypot(s.du - a, s.dv - b) < LINE).length }
-    way.push({ u, here })
+    add(way, u, here); add(grid, u, row(u, 0, 0)); rows.push({ u, here })
   }
-  if (on < off + MORE || on < off * 1.5 || neat < on * NEAT) return null
-  return { to: way.findLast(r => r.here.length).u, spots: way.flatMap(({ u, here }) => here.flatMap(({ v, p }) => Array(Math.max(1, Math.min(4, Math.round(8 / here.length)))).fill([u, v, p.x, p.y]))) }
+  if (way.holes < grid.holes + MORE) return null
+  return { to: way.to, spots: rows.filter(({ u }) => (u - way.to) * d <= 0).flatMap(({ u, here }) => here.flatMap(({ v, p }) => Array(Math.max(1, Math.min(4, Math.round(8 / here.length)))).fill([u, v, p.x, p.y]))) }
 }
 
 // Now that the whole board is known, use every hole of it, the big near ones as well. walked: the holes that were followed;
