@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LAST_V } from '../src/breadboard/core/board.js'
-import { Layer, glassHoles, holesOn, moved, rulerSpots, stepFrom, touched } from '../src/breadboard/photo/pointer.js'
+import { Layer, beyond, glassHoles, holesOn, moved, rulerSpots, singly, stepFrom, touched } from '../src/breadboard/photo/pointer.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
 
 // A board seen from straight above, 30 pixels from hole to hole, with a1 at (100, 500).
@@ -99,4 +99,37 @@ test('where the photo ends before the board does, a number stands at the edge of
   const at = (u, v) => [100 + u * 30, 500 - (LAST_V - v) * 30], lens = { at }, photo = [1100, 470], way = { columns: 30, top: -4.9, bottom: LAST_V + 4.9, photo }
   const all = rulerSpots(lens, way, ([x, y]) => ({ x, y }), [1100, 800]), below = all.filter(s => s.y > 300); assert.deepEqual(all.filter(s => s.y < 300).map(s => s.n), [10, 20, 30]); assert.deepEqual(below.map(s => s.n), [10, 20, 30])
   for (const s of below) { assert.ok(s.y <= photo[1] && s.y > photo[1] - 12, `${s.n} at ${s.y}`); assert.equal(s.tick, null) }
+})
+
+test('the names of the holes of a pin stand where its line leads, off the module, and in view', () => {
+  const size = [60, 26], view = [400, 300], last = { x: 200, y: 200 }, r = 8, module = [[120, 40], [280, 40], [280, 180], [120, 180]], box = (p, away, off = module) => beyond(p, r, away, size, view, off), middle = ([x, y]) => [x + 30, y + 13]
+  // Straight on, clear of the ring: below the last hole, or above it.
+  assert.deepEqual(middle(box(last, [0, 1])), [200, 200 + 8 + 8 + 13]); assert.deepEqual(middle(box({ x: 200, y: 100 }, [0, -1], [[120, 120], [280, 120], [280, 260], [120, 260]])), [200, 100 - 29])
+  assert.deepEqual(middle(box({ x: 320, y: 110 }, [1, 0], [[120, 40], [300, 40], [300, 180], [120, 180]])), [366, 110])
+  // No room there: beside the ring, and never over the module or out of view.
+  for (const [p, away] of [[{ x: 200, y: 285 }, [0, 1]], [{ x: 20, y: 285 }, [0, 1]], [{ x: 385, y: 285 }, [0, 1]], [{ x: 200, y: 196 }, [0, 1]]]) { const [x, y] = box(p, away); assert.ok(x >= 4 && y >= 4 && x + 60 <= 396 && y + 26 <= 296, `${x},${y}`); assert.ok(y >= 180 || x >= 280 || x + 60 <= 120, `${x},${y} lies on the module`); assert.ok(p.x < x - r || p.x > x + 60 + r || p.y < y - r || p.y > y + 26 + r, `${x},${y} covers the ring`) }
+})
+
+test('a pin has one line to its holes and one plate with their names, none beside the pin of a neighbour', () => {
+  const said = [], rings = [], ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : k === 'fillText' ? (text, x, y) => said.push([text, x, y]) : k === 'arc' ? (x, y, r) => rings.push([x, y, r]) : k === 'measureText' ? text => ({ width: 8 * text.length }) : () => {}), set: (o, k, v) => { o[k] = v; return true } })
+  const layer = new Layer({ style: {}, getContext: () => ctx }, { css: [1200, 700], dpr: 1, size: [1200, 700], fit: { scale: 1, x: 0, y: 0 }, spot: ([x, y]) => ({ x, y }) }), [b, a] = ['b10', 'a10'].map(h => lens.hole(h)), from = [b[0] + 40, b[1] - 40]
+  layer.set({ found: { lens, boardId: 'half', seen: {}, columns: 30 }, wave: -1e9, inside: true, lead: { from, holes: ['b10', 'a10'], away: [0, 1], text: 'a10 b10', outline: [[300, 200], [800, 200], [800, b[1] - 15], [300, b[1] - 15]] }, hover: 'b10', named: true, nameOf: id => id })
+  assert.equal(said.length, 1); assert.equal(said[0][0], 'a10 b10'); assert.ok(said[0][2] > a[1] + 15); for (const p of [b, a]) assert.ok(rings.some(([x, y, r]) => x === p[0] && y === p[1] && r > 6)); assert.ok(rings.some(([x, y]) => x === from[0] && y === from[1]))
+  // Small on a phone, the names are there all the same.
+  said.length = 0; layer.view.fit.scale = 0.5; layer.draw(); assert.equal(said.length, 1)
+})
+
+test('where nothing is printed the first row gets its number too, for the person counts from there', () => {
+  const view = [1200, 700], all = first => rulerSpots(lens, { columns: 30, top: -4, bottom: LAST_V + 4, first }, ([x, y]) => ({ x, y }), view), ones = all(true).filter(({ n }) => n === 1)
+  assert.equal(all(false).filter(({ n }) => n === 1).length, 0); assert.equal(ones.length, 2); for (const { x } of ones) assert.ok(Math.abs(x - lens.hole('a1')[0]) < 12, `${x}`)
+})
+
+test('the second press of a double one is not taken by the button that came instead, however long that took to appear', () => {
+  const frames = [], paint = at => { for (const f of frames.splice(0)) f(at) }, counts = singly(f => frames.push(f)), press = (timeStamp, clientX = 100, clientY = 50) => counts({ timeStamp, clientX, clientY })
+  assert.equal(press(1000), true); assert.equal(press(1120), false, 'before anything new was drawn')
+  // The 3D view keeps a slow phone busy for two seconds. The second tap waits that long, and may say that it is a new one.
+  assert.equal(press(3100), false, 'while the first one is still being answered')
+  paint(3150); paint(3180); assert.equal(press(3300), false, 'just when the new button came up')
+  assert.equal(press(3700), true, 'once it could be seen'); paint(3710); paint(3720)
+  assert.equal(press(3800, 300, 50), true, 'somewhere else, at any time')
 })

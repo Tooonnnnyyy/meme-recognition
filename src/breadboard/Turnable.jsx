@@ -14,6 +14,6 @@ export function Turnable({ t, photo, frameOf, found, solid, flat = null, ways, n
   const up = state === 'up'
   return <>
     {state && <View photo={photo} frameOf={frameOf} found={found} {...solid} legs={solid.legs && Object.entries(solid.legs).map(([hole, leg]) => [hole, legOf(leg)])} ways={ways} ends={[['pin:13', t('breadboard.tag.signal')], ['pin:GND', t('breadboard.tag.ground')]]} nameOf={nameOf} up={up} flat={flat} label={t('breadboard.lift.label')} onTold={onTold} onTouch={onTouch} onGone={() => setState(null)} onFailed={() => setView({})} />}
-    <button type="button" className="turn" aria-label={t(up ? 'breadboard.lift.flat' : 'breadboard.lift.label')} onClick={() => setState(up ? 'down' : 'up')}>{t(up ? 'breadboard.lift.back' : 'breadboard.lift.open')}</button>
+    <button type="button" className={up ? 'turn up' : 'turn'} aria-label={t(up ? 'breadboard.lift.flat' : 'breadboard.lift.label')} onClick={() => setState(up ? 'down' : 'up')}>{t(up ? 'breadboard.lift.back' : 'breadboard.lift.open')}</button>
   </>
 }

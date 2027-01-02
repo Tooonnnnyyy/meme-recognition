@@ -136,7 +136,7 @@ export function byTwoTaps(found, frame, one, two, numbers, row) {
 }
 
 // Is a hole open to the eye, or does something lie on it? Learnt from the holes of this board, most of which are open.
-function openIn({ data, width, height }, { seen, lens, columns }) { const look = makeLikeness(toGray(data, width * height), width, height, seen.H, rows(0, columns - 1).flatMap(u => STRIPS.map(v => lens.bend(u, v)))); return (u, v) => look(...lens.bend(u, v))?.shape > 0.7 }
+export function openIn({ data, width, height }, { seen, lens, columns }) { const look = makeLikeness(toGray(data, width * height), width, height, seen.H, rows(0, columns - 1).flatMap(u => STRIPS.map(v => lens.bend(u, v)))); return (u, v) => look(...lens.bend(u, v))?.shape > 0.7 }
 
 // Nobody could read the numbers: one hole to hold against the print. It is in the photo, if possible open and on the
 // edge, where letters and numbers are easy to follow, with a round number, and as near to the middle as there is.

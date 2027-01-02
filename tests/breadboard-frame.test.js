@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { aroundAdvice, aroundBoard, aroundLegs } from '../src/breadboard/photo/frame.js'
+import { aroundAdvice, aroundBoard, aroundLegs, aroundModule, midOf, wider } from '../src/breadboard/photo/frame.js'
 import { verdictOf } from '../src/breadboard/core/checkup.js'
 import { makeLens } from '../src/breadboard/photo/lens.js'
+import { moduleOn } from '../src/breadboard/photo/seat.js'
 import { fitPicture } from '../src/breadboard/photo/film.js'
 import { view } from './helpers/draw-board.js'
 
@@ -46,4 +47,21 @@ test('a lamp to turn shows both its legs, a leg nobody could see the strip to lo
 test('where there is nothing to point at, it goes nowhere', () => {
   assert.equal(aroundAdvice(lens, verdictOf(right), right), null); assert.equal(aroundAdvice(lens, null, right), null)
   const blind = { ...right, 'resistor-2': null, long: null }; assert.equal(aroundAdvice(lens, verdictOf(blind), blind), null)
+})
+
+test('whoever looks for a socket sees a little more than the parts, and nothing beside the photo', () => {
+  assert.deepEqual(wider({ x: 200, y: 150, w: 300, h: 100 }, 80, SIZE), { x: 120, y: 70, w: 460, h: 260 }); assert.deepEqual(wider({ x: 20, y: 30, w: 900, h: 500 }, 80, SIZE), { x: 0, y: 0, w: 960, h: 540 })
+})
+
+test('a module is shown with its plug and the holes beside it, and nothing much around that', () => {
+  for (const seat of [{ kind: 'pico', u: 4, v: 2, dir: 1 }, { kind: 'nano', u: 20, v: 2, dir: -1 }, { kind: 'xiao', u: 9, v: 3, dir: 1 }]) {
+    const plan = moduleOn(lens, { ...seat, high: 2 }), box = aroundModule(lens, plan), pitch = lens.pitch(15, 5); for (const [x, y] of [...plan.outline, ...plan.plug.shape]) assert.ok(x >= box.x && y >= box.y && x <= box.x + box.w && y <= box.y + box.h, `${seat.kind} ${x},${y}`)
+    const ends = [seat.u, seat.u + seat.dir * (plan.pins.length / 2 - 1)].map(u => u + 1); for (const hole of ends.flatMap(n => [`a${n}`, `j${n}`])) assert.ok(holds(box, hole), `${seat.kind} ${hole}`)
+    assert.ok(box.w < (plan.pins.length / 2 + 8) * pitch * 1.1, `${seat.kind}: ${(box.w / pitch).toFixed(1)} holes wide`)
+  }
+})
+
+test('the name of a plug that the photo cuts off stands on the part that can be seen', () => {
+  const plug = [[-60, 100], [40, 100], [40, 180], [-60, 180]]; assert.deepEqual(midOf(plug, [400, 300]), { at: [20, 140], share: 0.4 }); assert.deepEqual(midOf([[100, 100], [200, 100], [200, 180], [100, 180]], [400, 300]), { at: [150, 140], share: 1 })
+  assert.equal(midOf([[-60, 100], [-10, 100], [-10, 180], [-60, 180]], [400, 300]), null); const { at: [x, y] } = midOf([[100, -40], [200, -20], [200, 60], [100, 40]], [400, 300]); assert.ok(x > 100 && x < 200 && y > 0 && y < 60)
 })

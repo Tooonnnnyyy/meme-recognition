@@ -2,6 +2,7 @@
 // under the finger, the marks made so far, a ruler, and the magnifier.
 import { LAST_V, getBoard, kindOf } from '../core/board.js'
 import { clipOf } from '../core/circuit.js'
+import { within } from './frame.js'
 import { rowAt } from './names.js'
 import { nearestHole } from './read.js'
 
@@ -10,6 +11,12 @@ const WAVE = 900, SHOWN = 5.4                          // ms; holes across the m
 
 // The holes that share one piece of metal with this one.
 export const stripOf = (boardId, hole) => { const board = getBoard(boardId), net = clipOf(board, hole); return board.holes.filter(h => h.net === net).map(h => h.id) }
+// The second press of a double one is meant for the button that was there before. So at the same place a press counts only
+// when what the last one brought up has been on the screen for a moment. nextFrame: calls back with the time it is drawn.
+export function singly(nextFrame) {
+  let last = null
+  return ({ timeStamp, clientX: x, clientY: y }) => { if (last && timeStamp < last.until && Math.hypot(x - last.x, y - last.y) < 20) return false; const now = last = { x, y, until: Infinity }; nextFrame(() => nextFrame(at => { now.until = at + 400 })); return true }
+}
 export const inView = ([x, y], [w, h]) => x >= 0 && y >= 0 && x <= w && y <= h
 // The hole at this place of the photo. Beside the photo there is none, even where the board would go on. looking: by
 // somebody who only looks inside; then there is none either where a rail was snapped off. Who marks a leg may know better.
@@ -31,10 +38,10 @@ export const moved = (at, way, far, size) => at.map((p, k) => Math.max(1, Math.m
 
 // Where our own row numbers go: outside the board beside their row; where that is out of
 // the window or the photo, at its edge, still on their row. rowOf: where a side has a number
-// printed. photo: its size; a row that lies outside it gets no number.
-export function rulerSpots(lens, { columns, top, bottom, photo = null, rowOf = (_, n) => (n <= columns ? n - 1 : null) }, spot, [w, h]) {
+// printed. photo: its size; a row that lies outside it gets no number. first: row 1 gets its number too.
+export function rulerSpots(lens, { columns, top, bottom, photo = null, first = false, rowOf = (_, n) => (n <= columns ? n - 1 : null) }, spot, [w, h]) {
   const out = [], inside = p => p.x > 16 && p.y > 14 && p.x < w - 16 && p.y < h - 14, there = (u, v) => !photo || inView(lens.at(u, v), photo), taken = u => there(u, 0) || there(u, LAST_V)
-  for (let n = 10; n <= 60; n += 10) for (const [edge, way] of [[bottom, 1], [top, -1]]) {
+  for (const n of [...(first ? [1] : []), 10, 20, 30, 40, 50, 60]) for (const [edge, way] of [[bottom, 1], [top, -1]]) {
     const u = rowOf(way > 0 ? 'bottom' : 'top', n); if (u === null || !taken(u)) continue
     const a = spot(lens.at(u, edge)), b = spot(lens.at(u, edge + way)), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, along = far => ({ x: a.x + (b.x - a.x) / l * far, y: a.y + (b.y - a.y) / l * far })
     if (there(u, edge) && inside(along(22))) { out.push({ n, ...along(22), tick: [a, along(9)] }); continue }
@@ -47,10 +54,18 @@ export function rulerSpots(lens, { columns, top, bottom, photo = null, rowOf = (
 // A mouse does not cover what it points at: once the photo is that close, it needs none.
 export function glassHoles(pitch, px, finger) { return !finger && pitch >= px / SHOWN ? null : Math.min(SHOWN, px / (pitch * 1.25)) }
 
+// Where the names of the holes of a pin stand: straight on from the last hole, away from the module; where that is out of
+// view, beside it. off: the outline of the module. Its pins have names of their own, and one of them would be read for the other.
+export function beyond({ x, y }, r, [dx, dy], [w, h], [W, H], off) {
+  const into = (v, most) => Math.max(4, Math.min(most - 4, v)), clear = ([a, b]) => { const p = [a, a + w / 2, a + w].flatMap(i => [b, b + h / 2, b + h].map(j => [i, j])); return !p.some(q => within(off, q)) && !off.some(([i, j]) => i > a && i < a + w && j > b && j < b + h) }
+  const ways = [[dx, dy], [-dy, dx], [dy, -dx], [dx - dy, dy + dx], [dx + dy, dy - dx]].map(([a, b]) => { const l = Math.hypot(a, b); return [a / l, b / l] }), boxes = ways.map(([a, b]) => { const far = r + 8 + Math.abs(a) * w / 2 + Math.abs(b) * h / 2; return [x + a * far - w / 2, y + b * far - h / 2] }), all = [...boxes, ...boxes.map(([a, b]) => [into(a, W - w), into(b, H - h)])]
+  const cost = ([a, b]) => (a < 4 || b < 4 || a + w > W - 4 || b + h > H - 4 ? 100 : 0) + (clear([a, b]) ? 0 : 50) + (Math.hypot(x - Math.max(a, Math.min(a + w, x)), y - Math.max(b, Math.min(b + h, y))) < r ? 30 : 0); return all.reduce((best, b) => (cost(b) < cost(best) ? b : best))
+}
+
 const meet = ([a, b, w], [p, q, l]) => a < p + l && p < a + w && b < q + 26 && q < b + 26
 
 export class Layer {
-  constructor(canvas, view) { Object.assign(this, { canvas, view, ctx: canvas.getContext('2d'), marks: [], notes: [], hover: null, point: null, named: false, nameOf: id => id, dots: [], every: false, ruler: false, inside: false, found: null, wave: 0 }) }
+  constructor(canvas, view) { Object.assign(this, { canvas, view, ctx: canvas.getContext('2d'), marks: [], notes: [], hover: null, point: null, named: false, nameOf: id => id, dots: [], every: false, ruler: false, inside: false, lead: null, found: null, wave: 0 }) }
   set(patch) { Object.assign(this, patch); this.draw() }
   resize() { const { css, dpr } = this.view; if (!css) return; this.canvas.width = Math.round(css[0] * dpr); this.canvas.height = Math.round(css[1] * dpr); this.draw() }
   dispose() { this.gone = true; cancelAnimationFrame(this.frame) }
@@ -58,7 +73,7 @@ export class Layer {
   draw(now = performance.now()) {
     const { ctx: c, view, found } = this; if (!view.css || this.gone) return
     // Chrome now and then leaves old rings on a layer that is cleared and then stays empty.
-    const waves = now - this.wave < WAVE + 500; this.canvas.style.visibility = this.dots.length || this.point || this.notes.length || (found && (this.every || this.ruler || this.hover || this.marks.length || waves)) ? 'visible' : 'hidden'
+    const waves = now - this.wave < WAVE + 500; this.canvas.style.visibility = this.dots.length || this.point || this.notes.length || (found && (this.every || this.ruler || this.hover || this.lead || this.marks.length || waves)) ? 'visible' : 'hidden'
     c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); c.clearRect(0, 0, ...view.css); c.lineCap = c.lineJoin = 'round'
     for (const p of this.point ? [...this.dots, this.point] : this.dots) this.ring(view.spot(p), 11, AMBER)
     this.taken = []; for (const n of this.notes) this.note(n)
@@ -68,11 +83,12 @@ export class Layer {
     if (waves) { this.ripple(now, at, size); cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(t => this.draw(t)) }
     if (this.ruler && kindOf(boardId).railGroups) this.numbers(lens)
     if (this.hover && !this.inside) this.strip(stripOf(boardId, this.hover), at, size(this.hover))
+    if (this.lead) this.leads(this.lead, at, size)
     const rings = this.marks.map(({ hole, text, tight }) => ({ hole, text, ...at(hole), r: Math.max(7, size(hole) * (tight ? 0.36 : 0.5)) }))
     for (const m of rings) this.ring(m, m.r, AMBER)
     // The next leg often goes into the very next row, so a name must not hide that.
     for (const m of rings) if (m.text && !(this.inside && m.hole === this.hover)) { const [u, v] = lens.place(m.hole), beside = [-1, 1].map(d => view.spot(lens.at(u + d, v))); this.tag(m.text, m, m.r, [...rings.filter(o => o !== m).map(o => ({ ...o, much: 10 })), ...beside.map(b => ({ ...b, r: m.r * 0.6, much: 4 }))]) }
-    if (this.hover) { const r = Math.max(7, size(this.hover) * 0.5); this.ring(at(this.hover), r, AMBER); const name = this.named && this.nameOf(this.hover); if (name) this.tag(name, at(this.hover), r) }
+    if (this.hover && !this.lead?.holes.includes(this.hover)) { const r = Math.max(7, size(this.hover) * 0.5); this.ring(at(this.hover), r, AMBER); const name = this.named && this.nameOf(this.hover); if (name) this.tag(name, at(this.hover), r) }
   }
 
   ripple(now, at, size) {
@@ -88,6 +104,17 @@ export class Layer {
 
   ring({ x, y }, r, color) {
     const { ctx: c } = this; c.lineWidth = 5.5; c.strokeStyle = 'rgba(6,16,28,.75)'; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); c.lineWidth = 2.6; c.strokeStyle = color; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke()
+  }
+
+  // From a pin, which stands above the board, to the holes that belong to it, and behind the last one all their names.
+  leads({ from, holes, away, text, outline }, at, size) {
+    const { ctx: c, view } = this, pin = view.spot(from), spots = holes.map(at), r = Math.max(7, size(holes[0]) * 0.5), way = [pin, ...spots]
+    for (const [color, width] of [['rgba(6,16,28,.75)', 5.5], [AMBER, 2.6]]) {
+      c.strokeStyle = c.fillStyle = color; c.lineWidth = width; c.beginPath()
+      way.slice(1).forEach((b, k) => { const a = way[k], d = Math.hypot(b.x - a.x, b.y - a.y) || 1, p = k ? r : 0; if (d > r + p) { c.moveTo(a.x + (b.x - a.x) * p / d, a.y + (b.y - a.y) * p / d); c.lineTo(b.x - (b.x - a.x) * r / d, b.y - (b.y - a.y) * r / d) } }); c.stroke(); c.beginPath(); c.arc(pin.x, pin.y, width + 1, 0, 7); c.fill()
+    }
+    for (const p of spots) this.ring(p, r, AMBER)
+    c.font = `640 14px ${FACE}`; const w = c.measureText(text).width + 14; this.plate(text, [...beyond(spots.at(-1), r, away, [w, 26], view.css, outline.map(p => { const q = view.spot(p); return [q.x, q.y] })), w])
   }
 
   // Beside the ring: to its right unless that is out of view or covers something in the way.
@@ -113,7 +140,7 @@ export class Layer {
   numbers(lens) {
     const { ctx: c, view, found } = this, { columns } = found, out = side => lens.edge(side) + 0.1
     c.font = `720 15px ${FACE}`; c.textAlign = 'center'; c.textBaseline = 'middle'
-    for (const { n, x, y, tick } of rulerSpots(lens, { columns, top: -out('top'), bottom: LAST_V + out('bottom'), photo: view.size, rowOf: (side, n) => rowAt(found, side, n) }, p => view.spot(p), view.css)) {
+    for (const { n, x, y, tick } of rulerSpots(lens, { columns, top: -out('top'), bottom: LAST_V + out('bottom'), photo: view.size, first: this.ruler === 'first', rowOf: (side, n) => rowAt(found, side, n) }, p => view.spot(p), view.css)) {
       if (tick) { c.lineWidth = 2; c.strokeStyle = AMBER; c.beginPath(); tick.forEach((p, k) => (k ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.stroke() }
       c.fillStyle = DARK; c.beginPath(); c.roundRect(x - 15, y - 12, 30, 24, 3); c.fill(); c.fillStyle = AMBER; c.fillText(n, x, y + 1)
     }

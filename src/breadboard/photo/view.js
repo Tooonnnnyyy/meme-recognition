@@ -1,6 +1,7 @@
 // Puts the X-ray of a photo on a canvas, bottom to top: photo, film, metal, current
 // inside the metal, the parts cut out of the photo, current in the wires, light, rings.
 import { clipsBetween, filmOf, fitPicture, metalOf, piece, pointAt, zoomPicture } from './film.js'
+import { midOf, within } from './frame.js'
 import { layNames } from './label.js'
 import { halfPlane } from './lens.js'
 import { glowOf } from './tint.js'
@@ -11,7 +12,6 @@ const SWEEP = 1150, WAIT = 250, GLIDE = 620, SPEED = 1.75, GAP = 52, DRIFT = 0.1
 const AMBER = '255,194,61', RED = '#ff5a4d', GREEN = '#58d08a', CREAM = '#ffdf95'
 const TONES = { wrong: RED, right: GREEN, ask: `rgb(${AMBER})` }
 const ease = t => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2), canvasOf = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h })
-const within = (p, [x, y]) => { let s = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) s = !s; return s }
 const trail = (c, points) => { points.forEach(([x, y], k) => (k ? c.lineTo(x, y) : c.moveTo(x, y))) }
 
 // The film with every piece of metal under it, drawn once per picture.
@@ -56,6 +56,9 @@ export class PhotoView {
 
   // Without a story: the hole whose metal glows under the X-ray, or null.
   touch(hole) { const net = hole && clipOf(getBoard(this.boardId), hole); this.touched = hole; if (net === this.glows) return; this.glows = net; this.kick() }
+
+  // plan: what moduleOn gives, or null. Its names are written on top of the module, as if they were printed there.
+  setModule(plan) { this.module = plan; this.kick() }
 
   play(now = performance.now()) { this.still = null; this.film(); this.began = now - (this.calm ? 1e6 : 0); this.started = this.began + SWEEP + WAIT; this.settled = false; this.kick() }
   rest() { this.still = null; this.began = null; this.kick() }
@@ -107,7 +110,7 @@ export class PhotoView {
       if (story && head >= 0) this.onPhoto(() => { this.metal(story, head, stuck); this.current(story, head, stuck, now, true) })
       if (this.cut) both(this.cut, old?.cut)
       c.restore()
-      if (t < 1) this.sweepLine(u)
+      if (t < 1) this.sweepLine(u); else if (this.module && !story) this.print(this.module)
     }
     if (story && head >= 0) this.onPhoto(() => this.current(story, head, stuck, now, false))
     if (on && this.still !== 'making') this.light(story, Math.min(1, (head - (lampAt.from + lampAt.to) / 2) / (SPEED * 240)), now)
@@ -120,6 +123,23 @@ export class PhotoView {
   // A copy of the finished picture without what keeps moving, and without the names above that.
   keep_(now) {
     this.still = 'making'; this.draw(now); const copy = canvasOf(this.canvas.width, this.canvas.height); copy.getContext('2d').drawImage(this.canvas, 0, 0); this.still = copy
+  }
+
+  // A ring on every pin, to hold against the solder in the photo, and its name beside it, towards the middle; and a plug
+  // where the USB socket should be. end: that is being asked about, so there are no names yet.
+  print({ outline, plate, pins, plug, asks, end }) {
+    const { ctx: c, fit: { scale } } = this, shape = points => { c.beginPath(); trail(c, points); c.closePath() }, glows = pin => this.touched && clipOf(getBoard(this.boardId), pin.hole) === this.glows
+    c.save(); c.lineJoin = 'round'; c.textBaseline = 'middle'; shape(outline); c.lineWidth = 2 / scale; c.strokeStyle = CREAM; c.stroke()
+    const write = (text, [x, y], turn, align, size, weight, color, wide) => { c.save(); c.translate(x, y); c.rotate(turn); c.textAlign = align; c.font = `${weight} ${size.toFixed(1)}px "Atkinson Hyperlegible Next Variable", sans-serif`; c.fillStyle = color; c.fillText(text, 0, size * 0.05, wide); c.restore() }
+    shape(plug.shape); c.fillStyle = 'rgba(9,24,40,.72)'; c.fill(); c.lineWidth = (end ? 3.5 : 2) / scale; c.strokeStyle = end ? `rgb(${AMBER})` : CREAM; c.stroke()
+    const part = midOf(plug.shape, this.size); if (part?.share > 0.3) write('USB', part.at, plug.turn, 'center', Math.max(11 / scale, Math.min(plug.size * Math.min(1, part.share * 1.6), 30 / scale)), 760, end ? `rgb(${AMBER})` : '#fff')
+    if (end) { c.lineWidth = 6 / scale; c.strokeStyle = `rgb(${AMBER})`; c.beginPath(); trail(c, [outline[0], outline[3]]); c.stroke() } else { shape(plate); c.fillStyle = 'rgba(9,24,40,.8)'; c.fill() }
+    for (const pin of end ? [] : pins) {
+      const { at: [x, y], way, pitch, room, turn, name, hole } = pin, on = asks ? hole === asks : glows(pin), size = Math.min(room * 0.72, 22 / scale), back = Math.cos(turn) * way[0] + Math.sin(turn) * way[1] < 0
+      c.lineWidth = (on ? 3 : 1.6) / scale; c.strokeStyle = on ? `rgb(${AMBER})` : CREAM; c.beginPath(); c.arc(x, y, room * 0.34, 0, 7); c.stroke()
+      write(name, [x + way[0] * pitch * 0.62, y + way[1] * pitch * 0.62], turn, back ? 'right' : 'left', size, on ? 800 : 640, on ? `rgb(${AMBER})` : CREAM, pitch * 2.2)
+    }
+    c.restore()
   }
 
   // Nothing is known of the board where the photo ends.

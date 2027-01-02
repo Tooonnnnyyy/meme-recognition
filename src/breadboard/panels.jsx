@@ -4,13 +4,13 @@ import { BOARDS } from './core/board.js'
 import { ENDS, alarmOf } from './core/checkup.js'
 import { lettersOf } from './photo/names.js'
 import { magnify } from './photo/pointer.js'
-import { alsoCalled, askHint, askTitle, assumed, bareName, begun, eitherOf, fromTo, holeName, holeTag, insideSays, legName, legTag, lengthOf, lookSays, mustBeLong, together, whyWrong } from './words.js'
+import { alsoCalled, askHint, askTitle, assumed, bareName, beginSays, begun, cornerSays, eitherOf, fromTo, holeName, holeTag, insideSays, legName, legTag, lengthOf, lookSays, mustBeLong, phrases, pinSays, rowSays, seatSays, startSays, startsBy, together, whyWrong } from './words.js'
 
-const LONG = 21
+const LONG = 21, NAMES = { pico: 'Pico', xiao: 'XIAO', nano: 'Nano' }
 const TEST = 'void setup() {\n  pinMode(13, OUTPUT);\n  digitalWrite(13, HIGH);\n}\nvoid loop() {}\n'
 
 // The strip keeps its height, so a heading that needs two lines is set smaller.
-export const Title = ({ title, children }) => <div className="say" aria-live="polite"><h1 className={lengthOf(title) < LONG ? undefined : 'long'}>{title}</h1>{children}</div>
+export const Title = ({ title, children }) => <div className="say" aria-live="polite"><h1 className={lengthOf(title) < LONG ? undefined : 'long'}>{phrases(title).map((text, k) => <React.Fragment key={k}>{k > 0 && <wbr />}{text}</React.Fragment>)}</h1>{children}</div>
 
 export function None({ t, onNew, onHand }) { return <><Title title={t('breadboard.none.title')}><p>{t('breadboard.none.hint')}</p></Title><div className="actions"><button className="main" onClick={onNew}>{t('breadboard.again')}</button><button onClick={onHand}>{t('breadboard.none.hand')}</button></div></> }
 
@@ -27,7 +27,7 @@ export function Corners({ t, k, off, missed, board, onBoard, onBack, finger, aim
   // Nobody can tell a board of 63 rows from one of 64 without counting, so the far corners go by their place.
   const hole = ['a1', 'j1'][k], line = k === 2 ? 'j' : 'a', far = 1 < k, hint = missed ? 'missed' : off === 'grid' ? off : off ? 'off' : far ? 'far' : 'hint'
   return <><Title title={far ? t('breadboard.corner.last', { line }) : t('breadboard.corner.ask', { hole })}><p>{t(`breadboard.corner.${hint}`, { hole })}</p></Title>
-    <div className="actions ask" role="group" aria-label={t('breadboard.corner.rows')}>{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<span className="which">{t('breadboard.corner.rows')}</span>{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t(id === 'full' ? 'breadboard.corner.long' : 'breadboard.corner.size', { rows: b.columns })}</button>)}<button onClick={onBack}>{t('breadboard.back')}</button></div></>
+    <div className="actions ask" role="group" aria-label={t('breadboard.corner.rows')}>{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<span className="which">{t('breadboard.corner.rows')}</span>{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t(id === 'full' ? 'breadboard.corner.long' : 'breadboard.corner.size', { rows: b.columns })}</button>)}<button className="back" onClick={onBack}>{t('breadboard.back')}</button></div></>
 }
 
 // The finder is not certain: the person compares holes and numbers before marking anything.
@@ -35,14 +35,14 @@ export function Corners({ t, k, off, missed, board, onBoard, onBack, finger, aim
 export function Fits({ t, onYes, onNo }) { return <><Title title={t('breadboard.fit.title')}><p>{t('breadboard.fit.hint')}</p></Title><div className="actions"><button onClick={onYes}>{t('breadboard.fit.yes')}</button><button onClick={onNo}>{t('breadboard.fit.no')}</button></div></> }
 
 // The holes are found, the print beside them could not be read: one hole tells the rows and the letters.
-export function Rows({ t, shot, found, hole, onYes, onNo }) { return <><Title title={t('breadboard.rows.title', { hole })}><p>{t('breadboard.rows.hint')}</p></Title><Proof t={t} shot={shot} found={found} hole={hole} tone="#ffc23d" /><div className="actions ask"><button onClick={onYes}>{t('breadboard.rows.yes')}</button><button onClick={onNo}>{t('breadboard.rows.no')}</button><button onClick={onYes}>{t('breadboard.rows.none')}</button></div></> }
+export function Rows({ t, shot, found, hole, onYes, onNo, onBare }) { return <><Title title={t('breadboard.rows.title', { hole })}><p>{t('breadboard.rows.hint')}</p></Title><Proof t={t} shot={shot} found={found} hole={hole} tone="#ffc23d" /><div className="actions ask"><button onClick={onYes}>{t('breadboard.rows.yes')}</button><button onClick={onNo}>{t('breadboard.rows.no')}</button><button onClick={onBare}>{t('breadboard.rows.none')}</button></div></> }
 
 // Two legs in one rail, one in each half of a long board: is that one piece of metal or two?
 export function Gap({ t, rail, onCut, onWhole }) { return <><Title title={t('breadboard.gap.title', { rail })}><p>{t('breadboard.gap.hint')}</p></Title><div className="actions"><button onClick={onCut}>{t('breadboard.gap.cut')}</button><button onClick={onWhole}>{t('breadboard.gap.whole')}</button></div></> }
 
 export function Off({ t, onRows, onHoles, onNew, onBack }) {
   return <><Title title={t('breadboard.off.title')}><p>{t('breadboard.off.hint')}</p></Title>
-    <div className="actions sizes"><button onClick={onRows}>{t('breadboard.off.rows')}</button><button onClick={onHoles}>{t('breadboard.off.holes')}</button><button onClick={onNew}>{t('breadboard.again')}</button><button onClick={onBack}>{t('breadboard.back')}</button></div></>
+    <div className="actions sizes"><button onClick={onRows}>{t('breadboard.off.rows')}</button><button onClick={onHoles}>{t('breadboard.off.holes')}</button><button onClick={onNew}>{t('breadboard.again')}</button><button className="back" onClick={onBack}>{t('breadboard.back')}</button></div></>
 }
 
 // The person taps the two holes with these names on the print; that settles rows and letters.
@@ -67,13 +67,27 @@ export function Ask({ t, found, end, at, legsKnown, full, robbed, denied, missed
   const touch = finger || aimed
   return <><Title title={askTitle(t, { end, denied }, legsKnown)}><p>{askHint(t, found, { end, finger, aimed, missed, robbed, denied }, legsKnown)}</p></Title>
     <div className="actions ask">{touch && <Sure t={t} found={found} aimed={aimed} onSure={onSure} />}{full && !touch && <button className="main" onClick={onDone}>{t('breadboard.done')}</button>}
-      <button onClick={onHidden}>{t('breadboard.hidden')}</button>{end === 'long' && <button aria-pressed={!legsKnown} onClick={onUnsure}>{t('breadboard.unsure')}</button>}{full && touch && <button onClick={onDone}>{t('breadboard.done')}</button>}{!full && (denied || at > 0) && <button onClick={onBack}>{t('breadboard.back')}</button>}</div></>
+      <button onClick={onHidden}>{t('breadboard.hidden')}</button>{end === 'long' && <button aria-pressed={!legsKnown} onClick={onUnsure}>{t('breadboard.unsure')}</button>}{full && touch && <button onClick={onDone}>{t('breadboard.done')}</button>}{!full && (denied || at > 0) && <button className="back" onClick={onBack}>{t('breadboard.back')}</button>}</div></>
 }
 
-// Under X-ray, for any circuit: what is joined to the hole that was touched.
-export function Inside({ t, found, hole, finger, onBack, onNew }) {
-  const { title, hint } = hole ? insideSays(t, found, hole) : { title: t('breadboard.inside.title'), hint: t(`breadboard.inside.${finger ? 'tap' : 'point'}`) }
-  return <><Title title={title}><p>{hint}</p></Title><div className="actions"><button onClick={onBack}>{t('breadboard.back')}</button><button onClick={onNew}>{t('breadboard.again')}</button></div></>
+// Under X-ray, for any circuit: what is joined to the hole that was touched. seat: where a module stands whose pins have
+// names; lead: the holes of such a pin that the photo shows.
+export function Inside({ t, found, hole, seat, lead, finger, onPins, onBack, onNew }) {
+  const { title, hint } = hole ? (seat && pinSays(t, found, seat, hole, lead || undefined)) || insideSays(t, found, hole) : { title: t('breadboard.inside.title'), hint: t(`breadboard.inside.${finger ? 'tap' : 'point'}`) }
+  return <><Title title={title}><p>{hint}</p></Title><div className="actions">{!seat && <button onClick={onPins}>{t('breadboard.pins.open')}</button>}<button className="back" onClick={onBack}>{t('breadboard.back')}</button><button onClick={onNew}>{t('breadboard.again')}</button></div></>
+}
+
+// The names of the pins of a module: which one it is, where its socket is, and which row that is on the board itself.
+// onTurn: its socket is at the other end. bare: nothing is printed beside the rows.
+export function Pins({ t, found, pins: { kind, shown, seat, taps, end }, missed, finger, bare, onPins, onTurn, onBack }) {
+  const name = kind && NAMES[kind], back = <button className="back" onClick={onBack}>{t('breadboard.back')}</button>;
+  if (!kind) { return <><Title title={t('breadboard.pins.which')}><p>{t('breadboard.pins.which.hint')}</p></Title><div className="actions ask">{Object.entries(NAMES).map(([id, text]) => <button key={id} onClick={() => onPins({ kind: id })}>{text}</button>)}{back}</div></> }
+  if (taps) { const { title, hint } = cornerSays(t, { kind, taps }, { finger, missed }); return <><Title title={title}><p>{hint}</p></Title><div className="actions">{back}</div></> }
+  if (!shown) { return <><Title title={t(`breadboard.pins.${finger ? 'tap' : 'click'}`, { name })}><p>{t(`breadboard.pins.${missed ? 'missed' : 'tap.hint'}`, { name })}</p></Title><div className="actions">{missed && <button onClick={() => onPins({ kind, taps: [] })}>{t('breadboard.pins.corners')}</button>}{back}</div></> }
+  if (end) { const { title, hint, yes, no } = beginSays(t); return <><Title title={title}><p>{hint}</p></Title><div className="actions ask"><button onClick={() => onPins({ kind, shown })}>{yes}</button><button onClick={onTurn}>{no}</button>{back}</div></> }
+  const beside = <button onClick={() => onPins({ kind, shown, seat, taps: [] })}>{t('breadboard.pins.beside')}</button>
+  if (!seat) { const { title, hint } = startSays(t, found, shown, bare); return <><Title title={title}><p>{missed ? t(`breadboard.pins.start.first.${finger ? 'tap' : 'click'}`) : hint}</p></Title><div className="actions ask">{startsBy(found, shown).map(to => <button key={to.u} onClick={() => onPins({ kind, shown, seat: to })}>{rowSays(t, found, to)}</button>)}{beside}{back}</div></> }
+  return <><Title title={seatSays(t, found, seat)}><p>{t(`breadboard.pins.at.${finger ? 'tap' : 'point'}`)}</p></Title><div className="actions">{beside}{back}</div></>
 }
 
 // The reader and the person see one leg in different holes. Both are shown; the person decides.

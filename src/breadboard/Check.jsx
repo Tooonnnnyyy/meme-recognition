@@ -1,19 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cutOf, guessedAt } from './core/board.js'
 import { ENDS, alarmOf, asMarked, moved, railInDoubt, turned, verdictOf } from './core/checkup.js'
+import { backFrom, firstPin, pinAt, pinsOf } from './core/modules.js'
 import { follower } from './photo/follow.js'
-import { around, aroundAdvice, aroundBoard, aroundLegs } from './photo/frame.js'
+import { around, aroundAdvice, aroundBoard, aroundLegs, aroundModule, wider } from './photo/frame.js'
 import { solidInside } from './photo/inside.js'
 import { openPhoto, readInBackground } from './photo/open.js'
 import { legsOf, withLegs } from './photo/parts.js'
 import { byHand, nearestHole, provenIn } from './photo/read.js'
 import { byTwoTaps, holeToAsk, otherToAsk, rowsToTap } from './photo/rows.js'
+import { clearIn, leadTo, moduleOn, pinUnder, seatBetween, seatOf, showsSocket, turnedSeat } from './photo/seat.js'
 import { doubts, rename } from './photo/second.js'
 import { solidOf } from './photo/solid.js'
 import { storyFor } from './photo/story.js'
 import { tintOfLamp } from './photo/tint.js'
 import { Credit } from './Credit.jsx'
-import { Answer, Ask, Corners, Doubt, Fits, Gap, Inside, Name, None, Numbers, Off, Rows, Title, Trail, Trouble } from './panels.jsx'
+import { Answer, Ask, Corners, Doubt, Fits, Gap, Inside, Name, None, Numbers, Off, Pins, Rows, Title, Trail, Trouble } from './panels.jsx'
 import { PhotoStage } from './PhotoStage.jsx'
 import { Turnable } from './Turnable.jsx'
 import { holeName, holeTag, legTag, together } from './words.js'
@@ -37,13 +39,13 @@ export function Check({ head, shown = true }) {
     openPhoto(source).then(s => { if (last()) setShot({ ...s, id: mine, sample: source === sampleUrl }) }, () => { if (last()) setTrouble('file') }).finally(() => { clearTimeout(timer); if (last()) setSlow(false) })
   }
   const again = useRef(null), pick = () => again.current.click()
-  // A photo can be dropped or pasted anywhere on the page.
+  // A photo can be dropped or pasted anywhere on the page, and Escape goes back, from the 3D view first.
   useEffect(() => {
     if (!shown) return undefined
     const image = list => [...(list || [])].find(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || ''))
-    const drop = e => { e.preventDefault(); document.body.classList.remove('dropping'); const f = image(e.dataTransfer?.files); if (f) open(f) }, over = e => { e.preventDefault(); document.body.classList.toggle('dropping', e.type === 'dragover') }, paste = e => { const f = image(e.clipboardData?.files); if (f) open(f) }
-    addEventListener('drop', drop); addEventListener('dragover', over); addEventListener('dragleave', over); addEventListener('paste', paste)
-    return () => { removeEventListener('drop', drop); removeEventListener('dragover', over); removeEventListener('dragleave', over); removeEventListener('paste', paste); document.body.classList.remove('dropping') }
+    const drop = e => { e.preventDefault(); document.body.classList.remove('dropping'); const f = image(e.dataTransfer?.files); if (f) open(f) }, over = e => { e.preventDefault(); document.body.classList.toggle('dropping', e.type === 'dragover') }, paste = e => { const f = image(e.clipboardData?.files); if (f) open(f) }, key = e => { if (e.key === 'Escape') (document.querySelector('.check .turn.up') || document.querySelector('.check .back'))?.click() }
+    addEventListener('keydown', key); addEventListener('drop', drop); addEventListener('dragover', over); addEventListener('dragleave', over); addEventListener('paste', paste)
+    return () => { removeEventListener('keydown', key); removeEventListener('drop', drop); removeEventListener('dragover', over); removeEventListener('dragleave', over); removeEventListener('paste', paste); document.body.classList.remove('dropping') }
   }, [shown])
   return <div className="front check">
     {shot ? <Board key={shot.id} shot={shot} head={head} onNew={pick} trouble={trouble} onCalm={() => setTrouble(null)} /> : <Start head={head} trouble={trouble} slow={slow} onPick={pick} onSample={() => open(sampleUrl)} />}
@@ -75,12 +77,16 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   // seen: undefined while looking, null when there is no board. busy: where things are plugged in,
   // undefined until that is known and null when nobody will know.
   const [seen, setFound] = useState(undefined), [cut, setCut] = useState(null), [busy, setBusy] = useState(undefined), [there, setThere] = useState(false)
-  const [fits, setFits] = useState(false), [rows, setRows] = useState(null), [halves, setHalves] = useState(null)                                              // rows: 'known' or 'ask'; halves: are the rails cut in the middle?
+  const [fits, setFits] = useState(false), [rows, setRows] = useState(null), [halves, setHalves] = useState(null)                                              // rows: 'known', 'ask', or 'bare' where nothing is printed; halves: are the rails cut in the middle?
   const [marks, setMarks] = useState({}), [at, setAt] = useState(0), [legsKnown, setLegsKnown] = useState(true), [robbed, setRobbed] = useState(null), [denied, setDenied] = useState(false), [aimed, setAimed] = useState(null)
   const [odds, setOdds] = useState(null), [agreed, setAgreed] = useState(NOTHING)
   const [steps, setSteps] = useState(NONE), [told, setTold] = useState(false), [dark, setDark] = useState(false), [unplugged, setUnplugged] = useState(false)
   const [job, setJob] = useState('mark'), [taps, setTaps] = useState(NONE), [board, setBoard] = useState('half'), [pair, setPair] = useState(0), [off, setOff] = useState(false), [given, setGiven] = useState(null), [missed, setMissed] = useState(false), [broken, setBroken] = useState(false)
-  const full = ENDS.length <= at, late = useRef(false), grid = useRef({}), pressed = useRef(null), refused = useRef(0); late.current = full; grid.current.now = seen
+  // Under X-ray, whose pins to name: {} while asking which module it is, { kind } until somebody has touched its socket, then also
+  // shown, where the photo shows it, and seat once somebody has said which row that is. end: while asking which end the socket
+  // is at. taps: while somebody marks two corner pins, because something was off or nothing was found at the socket.
+  const [pins, setPins] = useState(null)
+  const full = ENDS.length <= at, late = useRef(false), grid = useRef({}), refused = useRef(0); late.current = full; grid.current.now = seen
   useEffect(() => readInBackground(shot.frames, news => {
     if (news.broken) setBroken(true)
     if ('found' in news) { grid.current.first = news.found; setFound(news.found); setRows(news.named ? 'known' : 'ask') }
@@ -117,8 +123,15 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   }, [ready, cut, found, marks, legsKnown])
   const waits = Boolean(verdict?.d && cut && !ways), story = useMemo(() => (verdict?.d && !waits ? storyFor(found.lens, found.boardId, verdict, { ...ways, nameOf, moves: steps }) : null), [verdict, waits, ways, nameOf, steps])
 
-  // The same answer as a thing that can be turned.
-  const inside = job === 'inside', photo = useRef(null), within = useMemo(() => (inside ? solidInside(found, aimed?.hole, busy) : null), [inside, found, aimed, busy]), solid = useMemo(() => (!verdict?.d || verdict.kind === 'look' || (alarmOf(verdict) && !unplugged) ? null : solidOf(verdict, found.boardId)), [verdict, unplugged, found])
+  // The same answer as a thing that can be turned. The names of pins stand in the photo only, so with them there is no 3D.
+  const inside = job === 'inside', photo = useRef(null), within = useMemo(() => (inside && !pins ? solidInside(found, aimed?.hole, busy) : null), [inside, pins, found, aimed, busy]), solid = useMemo(() => (!verdict?.d || verdict.kind === 'look' || (alarmOf(verdict) && !unplugged) ? null : solidOf(verdict, found.boardId)), [verdict, unplugged, found])
+
+  // The pins of a module on the board. Before its row is known the names are there already, but lead nowhere.
+  const shown = inside ? pins?.shown : null, seat = inside ? pins?.seat : null, corners = inside ? pins?.taps : null, ending = Boolean(inside && pins?.end), names = useMemo(() => (shown && !corners ? { ...moduleOn(found.lens, seat || shown), asks: seat || ending ? null : firstPin(shown).hole, end: ending } : null), [shown, seat, corners, ending, found])
+  // The free hole that is meant when somebody touches one of their names, and the line from that pin to all of its holes.
+  // clear: whether nothing covers a hole in the photo, once the parts are cut out of it.
+  const clear = useMemo(() => (seat && cut ? clearIn(shot.frames[0], cut.data, found) : undefined), [Boolean(seat), cut, found, shot]), above = useMemo(() => (seat && names ? at => { const pin = pinUnder(names, at); return pin && leadTo(found.lens, names, pin, clear).holes[0] } : null), [names, seat, found, clear])
+  const lead = useMemo(() => { const line = seat && names && aimed?.hole && pinAt(seat, aimed.hole) ? leadTo(found.lens, names, aimed.hole, clear) : null; return line && { ...line, outline: names.outline, text: line.holes.map(nameOf).sort().join(' ') } }, [names, seat, aimed, found, clear, nameOf]), tapping = Boolean(inside && pins) && (!seat || Boolean(corners))
 
   // What the photo shows, and how much of it: all of it for questions about the board, two
   // holes for a question about those. The answer first shows the whole way of the current, and
@@ -128,19 +141,22 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   const keep = useMemo(() => {
     if (found && (job === 'off' || (unsure && job === 'mark'))) return aroundBoard(found.lens, [whole.w, whole.h])
     if (wide) return whole
+    if (shown && !corners) return aroundModule(found.lens, moduleOn(found.lens, shown))
+    if (shown) return around(found.lens, pinsOf(shown).map(p => p.hole), 5)
+    if (inside && pins) return wider(busy || aroundBoard(found.lens, [whole.w, whole.h]), 5 * found.lens.pitch(found.columns / 2, 5.5), [whole.w, whole.h])        // the socket may lie beside the board
     if (doubt || rail) return around(found.lens, doubt ? [doubt.hole, doubt.other] : [`${rail}25`, `${rail}26`], doubt ? 3.1 : 5.5)
     return ready ? (points && aroundAdvice(found.lens, verdict, now)) || aroundLegs(found.lens, marks, busy) : busy || null
-  }, [doubt, rail, ready, found, wide, whole, busy, marks, points, verdict, now, job, unsure])
+  }, [doubt, rail, ready, found, wide, whole, busy, marks, points, verdict, now, job, unsure, inside, pins, shown, Boolean(corners)])
   // The holes to hold against the print: one to compare, or two to name.
   const asked = useMemo(() => { const [frame] = shot.frames, one = found && (numbers || job === 'name') ? holeToAsk(found, shot.picture, frame) : null; return one ? [one, otherToAsk(found, shot.picture, one, frame)] : NONE }, [numbers, job === 'name', found, shot]), ask = asked[job === 'name' ? taps.length : 0]
-  const dots = useMemo(() => (job === 'corners' ? (aimed ? [...taps, aimed.at] : taps) : ask && (job === 'mark' || job === 'name') ? [found.lens.hole(ask)] : NONE), [job, aimed, taps, ask, found])
+  const dots = useMemo(() => (job === 'corners' ? (aimed ? [...taps, aimed.at] : taps) : corners || (ask && (job === 'mark' || job === 'name') ? [found.lens.hole(ask)] : NONE)), [job, aimed, taps, corners, ask, found])
   const list = useMemo(() => {
     if (doubt) return [doubt.hole, doubt.other].map(hole => ({ hole, text: holeName(t, found, hole), tight: true }))
-    if (inside) return aimed ? [{ hole: aimed.hole, text: holeTag(t, found, aimed.hole) }] : NONE
+    if (inside) return aimed?.hole && !lead ? [{ hole: aimed.hole, text: nameOf(aimed.hole) }] : NONE
     return marking && !story ? Object.entries(marks).filter(([e, h]) => h && !(denied && e === end)).map(([e, hole]) => ({ end: e, hole, text: finger ? '' : legTag(t, e, legsKnown) })) : NONE
-  }, [marking, marks, denied, end, doubt, inside, aimed, story, found, legsKnown, finger, t])
+  }, [marking, marks, denied, end, doubt, inside, lead, aimed, story, found, nameOf, legsKnown, finger, t])
   const notes = useMemo(() => (shot.sample && end ? ['in', 'out'].map(k => ({ text: t(`breadboard.sample.${k}`), spots: WIRES[k].map(([x, y]) => [x * shot.picture.width, y * shot.picture.height]) })) : NONE), [shot, end, t])
-  const aim = job === 'corners' ? 'point' : job === 'ten' || job === 'twenty' || inside || end || doubt ? 'hole' : null
+  const aim = job === 'corners' ? 'point' : tapping ? (corners || (pins.kind && !shown) ? 'point' : null) : job === 'ten' || job === 'twenty' || inside || end || doubt ? 'hole' : null
 
   // To one of the six questions. A leg that is marked already keeps its hole until another one is chosen; not: it is not in that hole, so it is not offered again.
   const go = (k, all = marks, not = false) => { const hole = not ? null : all[ENDS[k]]; setMissed(false); setTold(false); setDark(false); setSteps(NONE); setRobbed(null); setDenied(not); setAimed(hole ? { hole, at: found.lens.hole(hole) } : null); setAt(k) }
@@ -148,7 +164,7 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
   const next = (all, from = at) => { const open = (e, k) => all[e] === undefined && k > from, later = ENDS.findIndex(open), any = ENDS.findIndex(e => all[e] === undefined); go(later >= 0 ? later : any >= 0 ? any : ENDS.length, all) }
   const resume = all => { setJob('mark'); next(all, -1) }, start = what => { if (what === 'corners' && seen) setBoard(seen.boardId === 'full64' ? 'full' : seen.boardId); setPair(0); setTaps(NONE); setOff(false); setMissed(false); setAimed(null); setJob(what) }
   const put = hole => {
-    if (inside) { setAimed({ hole, at: found.lens.hole(hole) }); return }
+    if (inside) { setAimed({ hole, at: found.lens.hole(hole), held: Boolean(seat) }); return }        // held: the line stays while the mouse goes along it
     setAimed(null); setMissed(false)
     if (job === 'ten') { setOff(false); setTaps([hole]); setJob('twenty'); return }
     if (job === 'twenty') {
@@ -160,6 +176,14 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
     const which = doubt?.end || end, loser = ENDS.find(e => e !== which && marks[e] === hole), { [loser]: _, ...rest } = marks, all = { ...rest, [which]: hole }; setMarks(all)
     if (doubt) setAgreed(new Set([...agreed, `${which}:${hole}`])); if (loser) { go(ENDS.indexOf(loser), all); setRobbed({ hole, by: which }) } else if (!doubt) next(all)
   }
+  // Somebody has touched the socket of a module: that tells where it stands. Or the two corner pins of one side.
+  const module = next => { setAimed(null); setMissed(false); setPins(next) }
+  const socket = p => {
+    const { kind } = pins, [frame] = shot.frames, [one] = corners || NONE; if (corners && !one) { module({ ...pins, taps: [p] }); return }
+    if (one && Math.hypot(p[0] - one[0], p[1] - one[1]) < 2 * found.lens.pitch(found.columns / 2, 5.5)) { setAimed(null); return }     // the same pin twice
+    const at = one ? seatBetween(frame, found, kind, [one, p], shown) : seatOf(frame, found, kind, p); module(at ? { kind, shown: at, end: !showsSocket(frame, found, at) } : one ? { ...pins, taps: [] } : pins); setMissed(!at)
+  }
+  const turnRound = () => { const { kind } = pins, at = turnedSeat(shot.frames[0], found, shown); module(at ? { kind, shown: at } : { kind, shown, taps: [] }) }
   // New row numbers: the marks stay where they are and get new names.
   const renameAll = right => {
     const name = h => h && (nearestHole(right.lens, right.boardId, seen.lens.hole(h))?.id ?? null)
@@ -189,12 +213,13 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
     if (job === 'corners') { return <Corners {...shared} k={taps.length} off={off} board={board} onBoard={setBoard} onBack={cornerBack} /> }
     if (found === undefined) { return <Title title={t('breadboard.reading')} /> }
     if (found === null) { return <None {...shared} onHand={() => start('corners')} /> }
-    if (inside) { return <Inside {...shared} hole={aimed?.hole} onBack={() => { setJob('mark'); go(at) }} /> }
+    if (inside && pins && (tapping || !aimed?.hole)) { return <Pins {...shared} pins={pins} bare={rows === 'bare'} onPins={module} onTurn={turnRound} onBack={() => module(backFrom(pins))} /> }
+    if (inside) { return <Inside {...shared} hole={aimed?.hole} seat={seat} lead={lead} onPins={() => module({})} onBack={() => { if (seat) setAimed(null); else { setJob('mark'); go(at) } }} /> }
     if (job === 'off') { return <Off {...shared} onRows={() => count()} onHoles={() => start('corners')} onBack={() => resume(marks)} /> }
     if (job === 'name') { return <Name key={ask} {...shared} hole={ask} line={taps[0]?.row} off={off} onName={named} onBack={() => resume(marks)} /> }
     if (job !== 'mark') { return <Numbers {...shared} number={pairs[pair][job === 'ten' ? 0 : 1]} job={job} off={off} onOther={() => count(pair + 1)} onBack={() => resume(marks)} /> }
     if (unsure) { return <Fits t={t} onYes={() => setFits(true)} onNo={() => start('off')} /> }
-    if (numbers) { return <Rows {...shared} hole={ask} onYes={() => setRows('known')} onNo={() => count()} /> }
+    if (numbers) { return <Rows {...shared} hole={ask} onYes={() => setRows('known')} onNo={() => count()} onBare={() => setRows('bare')} /> }
     if (!settled) { return <Title title={t('breadboard.seeing')} /> }
     if (end) { return <Ask {...shared} end={end} at={at} legsKnown={legsKnown} robbed={robbed} denied={denied} full={!denied && ENDS.every(e => marks[e] !== undefined)} onHidden={hide} onBack={() => go(denied ? ENDS.length : at - 1)} onUnsure={() => setLegsKnown(v => !v)} onDone={() => go(ENDS.length)} /> }
     if (doubt) { return <Doubt {...shared} doubt={doubt} onPick={put} /> }
@@ -204,13 +229,12 @@ function Board({ shot, head, onNew, trouble, onCalm }) {
     return <Answer {...shared} v={said} steps={steps} legsKnown={legsKnown} dark={dark} unplugged={unplugged} onDark={() => setDark(true)} onUnplugged={() => setUnplugged(true)} onThere={isThere} onTry={() => move(verdict)} onAgain={() => { setTold(false); setSteps(NONE) }} onMarks={(e, not) => go(Math.max(0, ENDS.indexOf(e ?? 'signal')), marks, not)} />
   }
   return <>
-    <PhotoStage shot={shot} found={found || null} cut={ways?.cut || cut?.canvas} keep={keep} linger={!wide} marks={list} dots={dots} notes={notes} every={Boolean(found) && (job === 'off' || (unsure && job === 'mark'))} ruler={Boolean(found) && job !== 'corners' && job !== 'name' && !(numbers && job === 'mark') && !story} inside={inside} aim={aim} aimed={aimed} turn={[job, at, taps.length].join()} stay={end === 'short'} nameOf={job === 'ten' || job === 'twenty' ? nameless : nameOf} label={t('breadboard.stage.photo')} story={story} onHole={put} onPoint={corner} onAim={a => { setAimed(a); setMissed(!a) }} onMiss={() => setMissed(true)} onThere={() => setThere(true)} onSettled={() => setTold(true)} hold={photo}>
+    <PhotoStage shot={shot} found={found || null} cut={ways?.cut || cut?.canvas} keep={keep} linger={!wide} marks={list} dots={dots} notes={notes} every={Boolean(found) && (job === 'off' || (unsure && job === 'mark'))} ruler={Boolean(found) && job !== 'corners' && job !== 'name' && !(numbers && job === 'mark') && !story && (rows === 'bare' && shown && !seat ? 'first' : true)} inside={inside} module={names} over={above} lead={lead} aim={aim} aimed={aimed} turn={[job, at, taps.length, Boolean(shown), Boolean(seat), Boolean(corners)].join()} stay={end === 'short'} nameOf={job === 'ten' || job === 'twenty' ? nameless : nameOf} label={t('breadboard.stage.photo')} story={story} onHole={put} onPoint={inside ? socket : corner} onAim={a => { if (tapping && a) { socket(a.at); return } setAimed(a); setMissed(!a) }} onMiss={() => { setMissed(true); if (inside) setAimed(null) }} onTap={() => { if (shown && !seat) setMissed(true) }} onThere={() => setThere(true)} onSettled={() => setTold(true)} hold={photo}>
       {shot.sample && <Credit of="start" />}
       {end && <button type="button" className="peek" aria-label={t('breadboard.inside.label')} onClick={() => start('inside')}>{t('breadboard.inside.open')}</button>}
-      <Turnable t={t} photo={photo} frameOf={() => shot.frames[0]} found={found} solid={within || solid} flat={inside ? cut?.canvas : null} ways={ways} nameOf={nameOf} legOf={leg => legTag(t, leg, legsKnown)} ready={inside || Boolean(told && story)} onTold={() => setTold(true)} onTouch={inside ? put : null} />
+      <Turnable t={t} photo={photo} frameOf={() => shot.frames[0]} found={found} solid={inside ? within : solid} flat={inside ? cut?.canvas : null} ways={ways} nameOf={nameOf} legOf={leg => legTag(t, leg, legsKnown)} ready={inside || Boolean(told && story)} onTold={() => setTold(true)} onTouch={inside ? put : null} />
     </PhotoStage>
-    {/* The second press of a double click is meant for the button that was there before. */}
-    <section className="note" onClickCapture={e => { const now = { at: performance.now(), x: e.clientX, y: e.clientY }, was = pressed.current; if (was && now.at - was.at < 400 && Math.hypot(now.x - was.x, now.y - was.y) < 20) e.stopPropagation(); else pressed.current = now }}>
+    <section className="note">
       {panel()}
       <footer>{head}{marking && <Trail t={t} found={found} marks={denied ? { ...marks, [end]: undefined } : said?.kind === 'look' && turned(steps) ? moved(now, { step: 'turn' }) : now} at={doubt ? ENDS.indexOf(doubt.end) : full ? -1 : at} legsKnown={legsKnown} onGo={go} onOff={() => { go(at); start('off') }} />}</footer>
     </section>

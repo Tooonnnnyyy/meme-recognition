@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { translator } from '../src/i18n/index.js'
 import * as words from '../src/breadboard/words.js'
 
-const { askHint, askTitle, assumed, alsoCalled, bareName, begun, eitherOf, fromTo, holeName, holeTag, lengthOf, lookSays, mustBeLong, placeName, stopsSay, takenBy, together, whyWrong } = words
+const { askHint, askTitle, assumed, alsoCalled, bareName, begun, eitherOf, fromTo, holeName, holeTag, lengthOf, lookSays, mustBeLong, phrases, placeName, stopsSay, takenBy, together, whyWrong } = words
 
 test('sentences follow each other with a space in English and without one in Chinese', () => {
   assert.equal(together({ lang: 'en' }, 'One.', false, 'Two.'), 'One. Two.'); assert.equal(together({ lang: 'zh' }, '一。', null, '二。'), '一。二。'); assert.equal(together({ lang: 'en' }, 'One.', undefined), 'One.')
@@ -97,9 +97,18 @@ test('a leg that nobody could see: its row has a frame round it, a rail is calle
 
 test('a board with two sets of numbers has two names for every hole, and whoever is to move a leg is told both', () => {
   const twice = { ...found, print: { by: -2, flipped: true, side: 'top', sum: 60 } }; assert.equal(holeName(en, twice, 'a12'), 'j10')
-  assert.equal(alsoCalled(en, twice, ['a12', 'a13']), 'This board has two sets of numbers: read from its other end, these holes are a50 and a49.'); assert.equal(alsoCalled(zh, twice, ['a12', 'a13']), '这块板印了两套编号：从另一头看，这两个孔叫 a50 和 a49。')
+  assert.equal(alsoCalled(en, twice, ['a12', 'a13']), 'Read from the board\'s other end: a50 and a49.'); assert.equal(alsoCalled(zh, twice, ['a12', 'a13']), '从板子另一头看，是 a50 和 a49。')
   // A rail has no number.
-  assert.equal(alsoCalled(en, twice, ['B-3', 'e12']), 'This board has two sets of numbers: read from its other end, this hole is e50.'); assert.equal(alsoCalled(zh, twice, [undefined, 'e12']), '这块板印了两套编号：从另一头看，这个孔叫 e50。'); assert.ok(!alsoCalled(en, twice, ['B-3', 'T+4']))
+  assert.equal(alsoCalled(en, twice, ['B-3', 'e12']), 'Read from the board\'s other end: e50.'); assert.equal(alsoCalled(zh, twice, [undefined, 'e12']), '从板子另一头看，是 e50。'); assert.ok(!alsoCalled(en, twice, ['B-3', 'T+4']))
   // With one set there is nothing to say.
   for (const one of [found, { ...found, print: { by: -2, flipped: false, side: null } }]) assert.ok(!alsoCalled(en, one, ['a12', 'a13']))
+})
+
+test('a Chinese headline breaks between words, never before a full stop and never inside USB 口', () => {
+  const zhTexts = ['点一下最靠近 USB\u00a0口的角上那只引脚。', '再点同一侧的最后一只脚。', '去看一眼接 GND 的线。', '接 GP15 的线，插 a20 或 b20。', 'USB\u00a0口是在这一头吗？', '把电阻的脚从 h23 挪到 f24。']
+  for (const text of zhTexts) {
+    const all = phrases(text), plain = s => s.replaceAll('\u00a0', ' '); assert.equal(plain(all.join('')), plain(text)); assert.ok(all.length > 2, all.join('|')); assert.ok(!all.join('').includes(' '), 'a browser may end a line at a space')
+    for (const part of all) { assert.ok(!/^[。，、？！：；）”的了吗呢吧着]/.test(part), `${part} begins a line in ${all.join('|')}`); assert.ok(!/USB\u00a0?$/.test(part), all.join('|')); assert.ok(!/[（“]$/.test(part)) }
+  }
+  assert.ok(phrases('再点同一侧的最后一只脚。').includes('最后')); assert.deepEqual(phrases('Move the resistor leg.'), ['Move the resistor leg.'])
 })
