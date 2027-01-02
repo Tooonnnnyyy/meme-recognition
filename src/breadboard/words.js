@@ -22,6 +22,9 @@ export function holeName(t, found, id) { const p = printed(found || { boardId: '
 // The same, short, for a place beside it.
 export function holeTag(t, found, id) { const p = printed(found || { boardId: 'full', columns: 63 }, id); return p.rail ? t(`breadboard.rail.short.${p.place || p.rail[1]}`) : inRow(t, p, 'hole.short') }
 
+// A rail without its side, where that has just been said.
+export function bareName(t, found, id) { const p = printed(found, id); return p.rail ? t(`breadboard.rail.bare.${p.place || p.rail[1]}`) : holeName(t, found, id) }
+
 // Short, as printed beside a hole: "a12", "13", "GND".
 export const placeTag = (t, id) => (id?.startsWith('pin:') ? id.slice(4) : id && holeTag(t, null, id))
 
@@ -38,14 +41,32 @@ export const legName = (t, end, legsKnown) => t(`breadboard.what.${legsKnown || 
 export const legTag = (t, end, legsKnown) => t(`breadboard.tag.${legsKnown || !['long', 'short'].includes(end) ? end : 'leg'}`)
 
 // "Move the resistor leg from c14 to c15." Both halves of a rail that is cut go by one name.
+// Of two rails side by side only the second says where they are.
 export function fromTo(t, key, found, { end, from, to }, legsKnown) {
-  const [a, b] = [from, to].map(h => holeName(t, found, h)); return tidy(t(`breadboard.${key}.${a === b ? 'half' : 'move'}`, { what: legName(t, end, legsKnown), from: a, to: b }))
+  const [p, q] = [from, to].map(h => printed(found, h)), b = holeName(t, found, to), beside = p.rail && q.rail && p.rail[0] === q.rail[0] && holeName(t, found, from) !== b, a = beside ? bareName(t, found, from) : holeName(t, found, from); return tidy(t(`breadboard.${key}.${a === b ? 'half' : 'move'}`, { what: legName(t, end, legsKnown), from: a, to: b }))
 }
 
 // Nobody could tell the legs of the lamp apart: which hole the long one belongs in.
 export const mustBeLong = (t, found, hole) => tidy(t('breadboard.fine.long', { hole: holeName(t, found, hole) }))
 // A leg lost its hole to another one.
 export const takenBy = (t, found, { hole, by }, legsKnown) => begun(t, tidy(t('breadboard.robbed', { hole: holeName(t, found, hole), what: legName(t, by, legsKnown) })))
+
+// What stands under one of the six questions. denied: the leg is not in the hole that was marked, so nothing is offered but to choose.
+export function askHint(t, found, { end, finger, aimed, missed, robbed, denied }, legsKnown) {
+  if (finger && aimed) return t('breadboard.sure.hint')
+  if (missed) return t('breadboard.missed')
+  if (robbed) return takenBy(t, found, robbed, legsKnown)
+  if (denied) return t(`breadboard.denied.${finger ? 'tap' : 'point'}`)
+  return together(t, t(`breadboard.end.${askKey(end, legsKnown)}.hint`), !finger && !aimed && end === 'signal' && t('breadboard.end.point'))
+}
+const askKey = (end, legsKnown) => ((end === 'long' || end === 'short') && !legsKnown ? `any-${end}` : end)
+export const askTitle = (t, { end, denied }, legsKnown) => (denied ? tidy(t('breadboard.denied.title', { what: legName(t, end, legsKnown) })) : t(`breadboard.end.${askKey(end, legsKnown)}`))
+
+// Where a leg that nobody could see has to be: in the row with the frame round it, or anywhere along a rail.
+export function lookSays(t, found, hole, after = false) {
+  const kind = !printed(found, hole).rail ? 'row' : kindOf(found.boardId).splitRails ? 'half' : 'rail'
+  return { detail: together(t, t(`breadboard.look.${after ? 'after' : 'right'}`), t(`breadboard.look.${kind}`, { rail: holeName(t, found, hole) })), yes: t(`breadboard.look.yes.${kind === 'row' ? 'row' : 'rail'}`) }
+}
 
 // How wide a line of text runs, in characters as wide as they are high.
 export const lengthOf = text => [...text].reduce((sum, c) => sum + (c > '\u2e7f' ? 1 : 0.5), 0)

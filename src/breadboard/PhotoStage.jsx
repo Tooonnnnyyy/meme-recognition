@@ -51,7 +51,7 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
   useEffect(() => { if (!stay) view.current.home() }, [turn])
   useEffect(() => { layer.current.set({ marks, dots, notes, every, ruler, inside, nameOf }) }, [marks, dots, notes, every, ruler, inside, nameOf])
   useEffect(() => { const v = view.current; v.setStory(story || null); if (!story && !inside) v.rest(); else if (v.began === null) v.play() }, [story, inside])
-  useEffect(() => { if (!aimed) hide() }, [aim, aimed])
+  useEffect(() => { if (!aimed) hide() }, [aim, aimed, inside])
   useEffect(() => { glow(layer.current.hover) }, [inside, aimed])
 
   // After a click the mouse often stays where it is, and the next leg is close by: the magnifier would cover it.
@@ -75,7 +75,7 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
     const spot = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
     const two = () => { const [a, b] = [...down.values()]; return { far: Math.hypot(a[0] - b[0], a[1] - b[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] } }
     // The photo moves under the magnifier: what was chosen keeps its ring, and its name beside it.
-    const cover = () => { glass.current.classList.remove('on'); if (now.current.aimed?.hole) layer.current.set({ hover: now.current.aimed.hole, named: true }); else hide() }
+    const cover = () => { glass.current.classList.remove('on'); const { hole } = now.current.aimed || {}; if (!hole) { hide(); return } layer.current.set({ hover: hole, named: true }); glow(hole) }
     const mark = (got, p) => { if (!got) { now.current.onMiss(); return } spent.current = { p, at: performance.now() }; if (got.hole) now.current.onHole(got.hole); else now.current.onPoint(got.at) }
     const press = e => {
       if (e.button || e.target.closest(OWN)) return
@@ -95,7 +95,7 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
       if (doing === 'wait' && far > SLIP) { clearTimeout(timer); doing = view.current.zoomed() ? 'pan' : 'aim'; if (doing === 'pan') cover() }
       if (doing === 'click' && far > 6) { doing = 'pan'; hide() }
       if (doing === 'pan') { if (was) view.current.zoom(1, p, [p[0] - was[0], p[1] - was[1]]); return }
-      if (doing === 'aim') last = show(...p, true); else if (now.current.aim && e.pointerType === 'mouse' && !rests(p)) { spent.current = null; show(...p) }
+      if (doing === 'aim') last = show(...p, true); else if (now.current.aim && e.pointerType === 'mouse' && !rests(p)) { spent.current = null; const got = show(...p); if (now.current.inside && got?.hole && got.hole !== now.current.aimed?.hole) now.current.onAim(got) }
     }
     const lift = e => {
       if (!down.delete(e.pointerId)) return; clearTimeout(timer); if (doing === 'pinch') { if (!down.size) doing = null; return }
@@ -111,7 +111,7 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
 
   // With the arrow keys: from hole to hole as they lie on the screen, or a point step by step; + and - zoom.
   const keys = e => {
-    const { shot, found, inside, aim, nameOf, onHole, onPoint } = now.current, l = layer.current; if (!aim) return
+    const { shot, found, inside, aim, nameOf, onHole, onPoint } = now.current, l = layer.current; if (!aim || (e.key === 'Enter' && e.target !== e.currentTarget)) return    // Enter on a tile in the photo is for the tile
     const v = view.current, [w, h] = v.css, by = { '+': 1.3, '=': 1.3, '-': 1 / 1.3 }[e.key], way = ARROWS[e.key], on = p => { const s = v.spot(p); return [s.x, s.y] }, spot = id => on(found.lens.hole(id))
     const keepIn = ([x, y]) => { if (x < 30 || y < 30 || w - 30 < x || h - 30 < y) v.zoom(1, [x, y], [w / 2 - x, h / 2 - y]) }
     if (aim === 'point') {
@@ -123,7 +123,7 @@ export function PhotoStage({ shot, found, cut, keep, linger = false, children, m
     if (by) { v.zoom(by, l.hover ? spot(l.hover) : [w / 2, h / 2]); if (l.hover) show(...spot(l.hover), 'keys'); return }
     if (!way) return; e.preventDefault()
     const { lens, boardId } = found, open = id => touched(found, sizeOf(shot), lens.hole(id), 0.5, inside) === id, to = l.hover ? stepFrom(lens, boardId, l.hover, way, open) : nearestHole(lens, boardId, v.back([v.css[0] / 2, v.css[1] / 2]), 40)?.id; if (!to) return
-    keepIn(spot(to)); show(...spot(to), 'keys'); setSpoken(nameOf(to))
+    keepIn(spot(to)); show(...spot(to), 'keys'); setSpoken(nameOf(to)); if (inside) now.current.onAim({ hole: to, at: lens.hole(to) })
   }
 
   return <div className={`photo ${aim ? 'aim' : ''}`} ref={box} tabIndex={aim ? 0 : -1} role="application" aria-label={label} onKeyDown={keys}>

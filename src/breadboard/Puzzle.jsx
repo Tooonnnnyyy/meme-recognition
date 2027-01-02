@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { applyFix, diagnose } from './core/diagnose.js'
 import { FAULTS, builtWrong, newFault } from './core/faults.js'
 import { lesson } from './core/lessons.js'
-import { played, question, show, storyOf } from './core/show.js'
+import { hintOf, played, question, show, storyOf, wayOf } from './core/show.js'
 import { StageView } from './StageView.jsx'
 import { partName, placeName, placeTag, stopsSay, whyWrong } from './words.js'
 import { useT } from '../i18n/react.jsx'
@@ -53,7 +53,7 @@ export function Puzzle({ head, onOwn }) {
     {head}
     <section className="sheet" ref={sheet} aria-live="polite">
       <p className="sheet-head"><span>{t(`breadboard.lesson.${plan.id}`)}</span>{saved.solved > 0 && <span>{t('breadboard.count.solved', { count: saved.solved })}</span>}</p>
-      <Say t={t} d={d} parts={parts} first={first} wrong={builtWrong(fault)} asked={asked} short={view.short} burn={view.burn} xray={xray} told={told} hasButton={hasButton} />
+      <Say t={t} plan={plan} d={d} parts={parts} first={first} wrong={builtWrong(fault)} asked={asked} short={view.short} burn={view.burn} xray={xray} told={told} hasButton={hasButton} />
       <div className="actions">
         <Next t={t} d={d} xray={xray} told={told} onXray={() => setXray(true)} onTell={tell} onFix={() => setParts(applyFix(parts, d.fix))} onNext={() => begin(n + 1, xray)} />
         {xray && <button onClick={() => setXray(false)}>{t('breadboard.xray.off')}</button>}
@@ -64,12 +64,12 @@ export function Puzzle({ head, onOwn }) {
   </>
 }
 
-function Say({ t, d, parts, first, wrong, asked, short, burn, xray, told, hasButton }) {
+function Say({ t, plan, d, parts, first, wrong, asked, short, burn, xray, told, hasButton }) {
   if (short || burn) { const key = short ? 'short' : 'burn'; return <><h1>{t(`breadboard.${key}.title`)}</h1><p>{t(`breadboard.${key}.detail`)}</p></> }
   if (d.works) { return <Solved t={t} d={d} parts={parts} first={first} wrong={wrong} hasButton={hasButton} xray={xray} /> }
   if (!xray) { return <><h1>{t(`breadboard.${asked.key}`, { color: asked.color && t(`breadboard.color.${asked.color}`) })}</h1><p>{t('breadboard.ask.hint')}</p></> }
   if (told && d.fix) { return <Answer t={t} d={d} parts={parts} /> }
-  return <Stops t={t} d={d} parts={parts} />
+  return <Stops t={t} plan={plan} d={d} parts={parts} />
 }
 
 // The one thing to do next.
@@ -81,22 +81,23 @@ function Next({ t, d, xray, told, onXray, onTell, onFix, onNext }) {
   return d.fix ? <button className="main" onClick={onFix}>{t('breadboard.move.do')}</button> : null
 }
 
-function Way({ t, d, parts, last = null }) {
-  const rows = d.story.path.map(l => ({ ...l, part: parts.find(p => p.id === l.part), ok: true }))
-  if (last && !rows.some(r => r.part === last.part)) rows.push(last)
-  return <ol className="way">{rows.map(({ part, from, to, ok }, k) => <li key={k} className={ok ? 'ok' : 'bad'}><i className={`dot ${part.color || part.type}`} /><span>{partName(t, part)}</span><b>{placeTag(t, from)}</b><b>{placeTag(t, to)}</b></li>)}</ol>
+function Way({ t, d, parts, fix }) {
+  return <ol className="way">{wayOf(d, parts, fix).map(({ part, from, to, ok }, k) => <li key={k} className={ok ? 'ok' : 'bad'}><i className={`dot ${part.color || part.type}`} /><span>{partName(t, part)}</span><b>{placeTag(t, from)}</b><b>{placeTag(t, to)}</b></li>)}</ol>
 }
 
-function Stops({ t, d, parts }) {
-  const s = storyOf(d)
-  return <><h1>{stopsSay(t, s)}</h1><p>{t('breadboard.stops.hint')}</p><Way t={t} d={d} parts={parts} /></>
+function Stops({ t, plan, d, parts }) {
+  const s = storyOf(d), hint = hintOf(plan, parts, d)
+  return <><h1>{stopsSay(t, s)}</h1>{hint && <p>{t(`breadboard.${hint}`)}</p>}<Way t={t} d={d} parts={parts} /></>
 }
+
+// A rail is called by its colour, so its name is not written in red for wrong or green for right.
+const onRail = id => (/^[TB][+-]/.test(id) ? 'rail' : '')
 
 function Answer({ t, d, parts }) {
-  const { fix } = d, part = parts.find(p => p.id === fix.part), other = part.ends.find(e => e !== fix.from)
+  const { fix } = d, part = parts.find(p => p.id === fix.part)
   return <><h1>{t(fix.kind === 'turn' ? 'breadboard.turn.title' : 'breadboard.move.title', { part: partName(t, part) })}</h1>
-    {fix.kind === 'move' ? <p className="move"><del>{placeTag(t, fix.from)}</del><svg viewBox="0 0 48 24" aria-hidden="true"><path d="M2 12h40M33 3l10 9-10 9" /></svg><ins>{placeTag(t, fix.to)}</ins></p> : <p className="turned">{t('breadboard.turn.detail', { hole: part.ends[1] })}</p>}
-    <p>{whyWrong(t, fix, parts)}</p><Way t={t} d={d} parts={parts} last={{ part, from: fix.from || part.ends[0], to: other, ok: false }} /></>
+    {fix.kind === 'move' ? <p className="move"><del className={onRail(fix.from)}>{placeTag(t, fix.from)}</del><svg viewBox="0 0 48 24" aria-hidden="true"><path d="M2 12h40M33 3l10 9-10 9" /></svg><ins className={onRail(fix.to)}>{placeTag(t, fix.to)}</ins></p> : <p className="turned">{t('breadboard.turn.detail', { hole: part.ends[1] })}</p>}
+    <p>{whyWrong(t, fix, parts)}</p><Way t={t} d={d} parts={parts} fix={fix} /></>
 }
 
 function Solved({ t, d, parts, first, wrong, hasButton, xray }) {

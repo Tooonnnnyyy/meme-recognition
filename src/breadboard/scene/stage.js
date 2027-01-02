@@ -29,7 +29,7 @@ export class Stage {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1; r.localClippingEnabled = true
     this.scene = new THREE.Scene(); const pm = new THREE.PMREMGenerator(r); this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.03).texture; pm.dispose()
     this.camera = new THREE.PerspectiveCamera(28, 1, 1, 600)
-    this.controls = new OrbitControls(this.camera, canvas); Object.assign(this.controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, minPolarAngle: 0.02, maxPolarAngle: 1.32, rotateSpeed: 0.7 })
+    this.root = canvas.getRootNode(); this.controls = new OrbitControls(this.camera, canvas); Object.assign(this.controls, { enablePan: false, enableDamping: true, dampingFactor: 0.08, minPolarAngle: 0.02, maxPolarAngle: 1.32, rotateSpeed: 0.7 })
     this.key = new THREE.DirectionalLight('#fff3df', 2.3); this.key.position.set(-26, 46, 10); this.key.castShadow = true; this.key.shadow.mapSize.set(2048, 2048); this.key.shadow.radius = 5; this.key.shadow.bias = -0.0006; this.key.shadow.normalBias = 0.04
     Object.assign(this.key.shadow.camera, { left: -48, right: 48, top: 40, bottom: -46, near: 5, far: 130 })
     this.scene.add(this.key, this.key.target)
@@ -106,7 +106,8 @@ export class Stage {
 
   // ---- looking ----
 
-  setInset(inset) { this.inset = { ...this.inset, ...inset }; this.resize(this.width, this.height, true) }
+  // How much of the picture the sheet covers. It changes with its text, also while a leg is in the hand: that waits as well.
+  setInset(inset) { if (this.drag) { this.room = inset; return } this.inset = { ...this.inset, ...inset }; this.resize(this.width, this.height, true) }
   resize(width, height, force = false) {
     if (!width || !height || (!force && width === this.width && height === this.height)) return
     this.width = width; this.height = height; this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.slow > 1 ? 1 : this.slow ? 1.5 : 2)); this.renderer.setSize(width, height, false)
@@ -123,8 +124,9 @@ export class Stage {
     for (const p of must) { const q = p.clone().sub(aim), d = q.dot(view); far = Math.max(far, d + Math.abs(q.dot(right)) * 1.07 / (tan * this.camera.aspect * freeX), d + Math.abs(q.dot(up)) * 1.16 / (tan * freeY)) }
     this.controls.target.copy(aim); this.camera.position.copy(aim).addScaledVector(view, far); this.controls.minDistance = far * 0.3; this.controls.maxDistance = far * 1.5; this.controls.update()
   }
-  // Glide towards one hole, or back to the whole desk.
+  // Glide towards one hole, or back to the whole desk. Not while a leg is in the hand: the holes would run away from under it.
   lookAt(id) {
+    if (this.drag) { this.later = [id]; return }
     const p = id && this.spot(id), from = { at: this.controls.target.clone(), eye: this.camera.position.clone() }; let to
     if (p) { const away = this.camera.position.clone().sub(this.controls.target).normalize(), far = this.controls.minDistance * 2.15; to = { at: p.clone().setY(0.5), eye: p.clone().setY(0.5).addScaledVector(away, far) } } else { this.touched = false; this.frameDesk(); to = { at: this.controls.target.clone(), eye: this.camera.position.clone() }; this.controls.target.copy(from.at); this.camera.position.copy(from.eye) }
     this.glide = { from, to, t: 0 }; if (p) this.touched = true
@@ -141,9 +143,14 @@ export class Stage {
   listen() {
     const c = this.canvas, where = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
     const grab = (x, y) => {
-      let best = null
-      for (const p of this.parts) if (this.models.has(p.id)) p.ends.forEach((id, end) => { for (const lift of [0.2, 1.6]) { const s = this.project(id, lift + (id.startsWith('pin:') ? 0.6 : 0)); if (!s) continue; const d = Math.hypot(s.x - x, s.y - y) + (p.type === 'wire' ? 0 : 1.5); if (d < 20 && (!best || d < best.d)) best = { d, part: p.id, end, id, type: p.type } } })
-      return best
+      let best = null, foot = null
+      for (const p of this.parts) if (this.models.has(p.id)) p.ends.forEach((id, end) => { for (const lift of [0.2, 1.6]) {
+        const s = this.project(id, lift + (id.startsWith('pin:') ? 0.6 : 0)); if (!s) continue
+        // A plug hides the hole behind it. The top of a thin leg does not: there the foot of the leg behind comes first.
+        const d = Math.hypot(s.x - x, s.y - y) + (p.type === 'wire' ? 0 : lift > 1 ? 7.5 : 1.5), it = { d, part: p.id, end, id, type: p.type }; if (d >= 20) continue
+        if (!best || d < best.d) best = it; if (lift < 1 && (!foot || d < foot.d)) foot = it
+      } })
+      return foot && foot.id === this.fix?.from ? foot : best    // the ring is drawn on top of everything: what it marks is what a hand reaches for
     }
     const nearest = (x, y, drag) => {
       const mine = this.parts.find(p => p.id === drag.part), used = new Set(this.parts.flatMap(p => (p.id === drag.part ? [] : p.ends))); if (!mine) return null
@@ -162,7 +169,7 @@ export class Stage {
         if (!this.drag) { const hit = e.buttons ? null : grab(x, y); this.show(hit?.id); c.style.cursor = hit ? (hit.type === 'button' ? 'pointer' : 'grab') : ''; return }
         const id = nearest(x, y, this.drag); if (id && id !== this.drag.id) { this.drag.id = id; this.show(id); this.onMove(this.drag.part, this.drag.end, id, false) }
       },
-      pointerup: () => { if (!this.drag) return; const { part, end, id } = this.drag; this.drag = null; this.controls.enabled = true; c.style.cursor = ''; this.show(null); this.onMove(part, end, id, true) },
+      pointerup: () => { if (!this.drag) return; const { part, end, id } = this.drag; this.drag = null; this.controls.enabled = true; c.style.cursor = ''; this.show(null); this.onMove(part, end, id, true); const [look] = this.later || [], { room } = this; this.later = this.room = null; if (room) this.setInset(room); if (look !== undefined) this.lookAt(look) },
     }
     c.addEventListener('pointerdown', this.on.pointerdown, { capture: true }); c.addEventListener('pointermove', this.on.pointermove); c.addEventListener('pointerup', this.on.pointerup); c.addEventListener('pointercancel', this.on.pointerup)
   }
@@ -211,6 +218,7 @@ export class Stage {
   dispose() {
     this.running = false; cancelAnimationFrame(this.handle); const c = this.canvas
     c.removeEventListener('pointerdown', this.on.pointerdown, { capture: true }); c.removeEventListener('pointermove', this.on.pointermove); c.removeEventListener('pointerup', this.on.pointerup); c.removeEventListener('pointercancel', this.on.pointerup)
-    this.controls.dispose(); this.board?.dispose(); this.renderer.dispose()
+    // The controls look for the page through their canvas. That has left the page by now, and what still listens keeps the whole view in memory.
+    this.controls.dispose(); this.root.removeEventListener('keydown', this.controls._interceptControlDown, { capture: true }); this.board?.dispose(); this.renderer.dispose()
   }
 }

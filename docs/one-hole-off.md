@@ -10,7 +10,7 @@ Page: `breadboard.html`. Nothing leaves the device: no account, no server, no cl
 | --- | --- |
 | `#` | Two real photos that differ by one hole. Which lamp lights up? |
 | `#check` | Check my own board: photo, six taps, one answer. Or look inside any board: touch a hole, see what it is joined to |
-| `#practice` | Faults on a 3D board, to find by dragging legs |
+| `#practice` | Faults on a 3D board, to find by dragging legs. A hint is only given when it is true for that very fault |
 
 So far it checks one circuit: one LED, one resistor, two wires to an Arduino. Which holes are joined it shows on any board.
 
@@ -30,6 +30,8 @@ So far it checks one circuit: one LED, one resistor, two wires to an Arduino. Wh
 - Rails of long boards are sometimes cut in the middle. Where that decides the answer, the page asks. Rails that were not
   seen in the photo are not drawn; if their colours could not be read, the page says "the outer row of holes beside j" instead of "red".
 - Where the holes do not fit, the person taps the four corner holes; the grid is then pulled onto the real holes.
+- After the answer the person can say "It is not in f27". The page then asks where that leg really is.
+- A wire is followed by its own colour. Two wires are not led to one and the same place; where a wire is lost, its line stops.
 - **X-ray** works on any board, whatever is built on it: the plastic of the whole board turns to glass, and under the hole
   that is touched the metal lights up ("a26 to e26 are one piece of metal"). It shows which holes are joined, not whether the
   circuit is right. Whether a long rail is cut in the middle it cannot see, so it says to look.
@@ -90,6 +92,9 @@ as a good sign, not as proof.
 
 Say whether another circuit is right; chips; the end of a wire in the Arduino; a leg that is not pushed in; the long leg of an LED (it asks);
 wrong code.
+
+On a crowded board the last part of a wire's line can follow a neighbour. The advice does not depend on it: that is worked
+out from the six holes alone.
 
 Where an end of the board is hidden and no row number can be read, the page may count a few rows too many there: 4 times in 176
 pictures with an end or the middle cut off or covered. The metal strips under the real holes are still right. Of the 43 boards

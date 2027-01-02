@@ -129,6 +129,16 @@ test('beside the board a wire is followed by its colour, and not along a table t
   const lost = trace([200, 60, 50]), edge = lens.at(30, 6); assert.ok(Math.hypot(lost.at(-1)[0] - edge[0], lost.at(-1)[1] - edge[1]) < 2 * 24, `goes on to ${lost.at(-1).map(Math.round)}`)
 })
 
+test('two wires that run side by side over the edge of the board and cross beside it do not end in one place', () => {
+  const a = { id: 'in', type: 'wire', ends: ['pin:13', 'c17'] }, b = { id: 'out', type: 'wire', ends: ['i11', 'pin:GND'] }
+  // ours: how thick the orange one is, other: the red one, gap: between their middles, over: where they cross, both: each can be followed to its own end.
+  for (const [ours, other, gap, over, top, both] of [[0.3, 0.3, 0.1, 30.5, 0, true], [0.3, 0.3, 0.1, 31.5, 1, true], [0.3, 0.5, 0.1, 31.5, 1, false], [0.5, 0.3, 0.1, 31.5, 0, false]]) {
+    const orange = [[16, 9], [19, 6.6], [25, 4.9 + gap / 2], [over - 1, 4.3 + gap / 2], [over + 0.5, 3.6], [34.2, 1]], red = [[10, 2], [17, 3.3], [25, 4.5 - gap / 2], [over - 1, 4.3 - gap / 2], [over + 0.5, 4.9], [34.2, 7.4]], shapes = [{ r: ours, color: [205, 112, 44], points: orange }, { r: other, color: [122, 36, 46], points: red }]
+    const { lineOf } = follower(onTable(top ? shapes : shapes.reverse(), [206, 204, 198]), W, H, lens).trace([a, b]), p = lineOf(a, 'c17', 'pin:13'), q = lineOf(b, 'i11', 'pin:GND'), name = `${ours} beside ${other}, crossing at ${over}`
+    assert.ok(Math.hypot(p.at(-1)[0] - q.at(-1)[0], p.at(-1)[1] - q.at(-1)[1]) > 24, `${name}: both in one place`); if (both) { assert.ok(reaches([p.at(-1)], orange.at(-1)) < 1.5, `${name}: the orange one`); assert.ok(reaches([q.at(-1)], red.at(-1)) < 1.5, `${name}: the red one`) }
+  }
+})
+
 test('the line through a resistor runs through the middle of its body', () => {
   const way = [[9, 9], [10.2, 12.1], [14.4, 12.1], [15.4, 9]], f = follower(cutWith([{ r: 0.13, color: [170, 168, 160], points: way }, { r: 0.6, color: [214, 180, 130], points: [[10.8, 12.6], [13.8, 12.6]] }]), W, H, lens), line = f.trace([{ id: 'r', type: 'resistor', ends: ['c10', 'c16'] }]).lineOf({ id: 'r' }, 'c10')
   for (const u of [11.6, 12.3, 13]) { const [x] = lens.at(u, 12.6), near = line.reduce((a, b) => (Math.abs(b[0] - x) < Math.abs(a[0] - x) ? b : a)); assert.ok(Math.abs(near[1] - lens.at(u, 12.6)[1]) < 0.22 * 24, `${u}: ${((near[1] - lens.at(u, 12.6)[1]) / 24).toFixed(2)}`) }

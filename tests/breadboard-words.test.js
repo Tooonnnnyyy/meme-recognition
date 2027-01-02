@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { translator } from '../src/i18n/index.js'
-import { assumed, begun, eitherOf, fromTo, holeName, holeTag, lengthOf, mustBeLong, placeName, stopsSay, takenBy, together, whyWrong } from '../src/breadboard/words.js'
+import * as words from '../src/breadboard/words.js'
+
+const { askHint, askTitle, assumed, bareName, begun, eitherOf, fromTo, holeName, holeTag, lengthOf, lookSays, mustBeLong, placeName, stopsSay, takenBy, together, whyWrong } = words
 
 test('sentences follow each other with a space in English and without one in Chinese', () => {
   assert.equal(together({ lang: 'en' }, 'One.', false, 'Two.'), 'One. Two.'); assert.equal(together({ lang: 'zh' }, '一。', null, '二。'), '一。二。'); assert.equal(together({ lang: 'en' }, 'One.', undefined), 'One.')
@@ -10,15 +12,15 @@ test('sentences follow each other with a space in English and without one in Chi
 const en = translator('en'), zh = translator('zh'), found = { boardId: 'full', columns: 63 }
 
 test('a hole goes by what is printed on the board; a rail by its colour and its side', () => {
-  assert.equal(holeName(en, found, 'f27'), 'f27'); assert.equal(holeName(en, found, 'B-12'), 'the blue rail beside a'); assert.equal(holeName(zh, found, 'T+3'), 'j 旁边的红线'); assert.equal(holeTag(zh, found, 'T+3'), '红线'); assert.equal(holeTag(en, found, 'c4'), 'c4')
-  const lying = { ...found, print: { by: -2, flipped: true, side: null } }; assert.equal(holeName(en, lying, 'a12'), 'j10'); assert.equal(holeName(en, lying, 'B-12'), 'the blue rail beside j'); assert.equal(holeName(en, null, 'c4'), 'c4')
+  assert.equal(holeName(en, found, 'f27'), 'f27'); assert.equal(holeName(en, found, 'B-12'), 'the blue rail beside column\u00a0a'); assert.equal(holeName(zh, found, 'T+3'), 'j\u00a0旁边红线那排孔'); assert.equal(holeTag(zh, found, 'T+3'), '红排'); assert.equal(holeTag(en, found, 'c4'), 'c4')
+  const lying = { ...found, print: { by: -2, flipped: true, side: null } }; assert.equal(holeName(en, lying, 'a12'), 'j10'); assert.equal(holeName(en, lying, 'B-12'), 'the blue rail beside column\u00a0j'); assert.equal(holeName(en, null, 'c4'), 'c4')
 })
 
 test('where the printed lines beside a rail tell nothing, it goes by its place and not by a guessed colour', () => {
   const plain = { ...found, seen: { rails: { top: { plus: 'near', sign: 'guessed' }, bottom: { plus: 'far', sign: 'seen' } } } }, lying = { ...plain, print: { by: 0, flipped: true, side: null } }
-  assert.equal(holeName(en, plain, 'T+3'), 'the inner row of holes beside j'); assert.equal(holeName(zh, plain, 'T-3'), 'j 旁边靠外的那排孔'); assert.equal(holeTag(en, plain, 'T+3'), 'inner'); assert.equal(holeTag(zh, plain, 'T-3'), '外排')
-  assert.equal(holeName(en, plain, 'B+3'), 'the red rail beside a'); assert.equal(holeName(en, lying, 'T-3'), 'the outer row of holes beside a'); assert.equal(holeName(en, lying, 'B+3'), 'the red rail beside j')
-  assert.equal(fromTo(zh, 'shift', plain, { end: 'ground', from: 'T-3', to: 'a16' }, true), '把接 GND 的线从 j 旁边靠外的那排孔挪到 a16。'); assert.equal(assumed(en, plain, { end: 'ground', hole: 'T-3' }, true), 'You could not see the GND wire, so I assume it is in the outer row of holes beside j.')
+  assert.equal(holeName(en, plain, 'T+3'), 'the inner row of holes beside column\u00a0j'); assert.equal(holeName(zh, plain, 'T-3'), 'j\u00a0旁边靠外的那排孔'); assert.equal(holeTag(en, plain, 'T+3'), 'inner'); assert.equal(holeTag(zh, plain, 'T-3'), '外排')
+  assert.equal(holeName(en, plain, 'B+3'), 'the red rail beside column\u00a0a'); assert.equal(holeName(en, lying, 'T-3'), 'the outer row of holes beside column\u00a0a'); assert.equal(holeName(en, lying, 'B+3'), 'the red rail beside column\u00a0j')
+  assert.equal(fromTo(zh, 'shift', plain, { end: 'ground', from: 'T-3', to: 'a16' }, true), '把接 GND 的线从 j\u00a0旁边靠外的那排孔挪到 a16。'); assert.equal(assumed(en, plain, { end: 'ground', hole: 'T-3' }, true), 'You could not see the GND wire, so I assume it is in the outer row of holes beside column\u00a0j.')
   const fix = { reason: 'other-rail', from: 'T-3', to: 'T+5' }; assert.equal(whyWrong(en, fix, [], plain), 'These two places are not joined under the plastic.'); assert.equal(whyWrong(en, { ...fix, from: 'B-3', to: 'B+5' }, [], plain), 'The red line and the blue line are two separate rails.')
 })
 
@@ -29,13 +31,16 @@ test('a row that lies before the printed 0 has no number of its own, so its hole
 })
 
 test('what to move where reads well in both languages, also between two rails', () => {
-  assert.equal(fromTo(zh, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, true), '把灯的短脚从 c14 挪到 c15。'); assert.equal(fromTo(zh, 'shift', found, { end: 'ground', from: 'T-3', to: 'B-3' }, true), '把接 GND 的线从 j 旁边的蓝线挪到 a 旁边的蓝线。')
+  assert.equal(fromTo(zh, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, true), '把灯的短脚从 c14 挪到 c15。'); assert.equal(fromTo(zh, 'shift', found, { end: 'ground', from: 'T-3', to: 'B-3' }, true), '把接 GND 的线从 j\u00a0旁边蓝线那排孔挪到 a\u00a0旁边蓝线那排孔。')
   assert.equal(fromTo(en, 'shift', found, { end: 'short', from: 'c14', to: 'c15' }, false), 'Move this leg of the LED from c14 to c15.')
+  // Two rails side by side: where they are is said once.
+  const beside = { end: 'ground', from: 'B-3', to: 'B+3' }; assert.equal(fromTo(en, 'shift', found, beside, true), 'Move the GND wire from the blue rail to the red rail beside column\u00a0a.'); assert.equal(fromTo(zh, 'shift', found, beside, true), '把接 GND 的线从蓝线那排孔挪到 a\u00a0旁边红线那排孔。')
+  const plain = { ...found, seen: { rails: { top: null, bottom: { sign: 'guessed', plus: 'near' } } } }; assert.equal(fromTo(en, 'did', plain, beside, true), 'move the GND wire from the outer row of holes to the inner row of holes beside column\u00a0a')
 })
 
 test('a move along a rail that is cut in the middle says which piece is meant', () => {
   const cut = { boardId: 'split', columns: 63 }, move = { end: 'ground', from: 'T-30', to: 'T-25' }
-  assert.equal(fromTo(zh, 'shift', cut, move, true), '把接 GND 的线挪到 j 旁边的蓝线的另外半段。'); assert.equal(fromTo(en, 'shift', cut, move, true), 'Move the GND wire to the other half of the blue rail beside j.')
+  assert.equal(fromTo(zh, 'shift', cut, move, true), '把接 GND 的线挪到 j\u00a0旁边蓝线那排孔的另外半段。'); assert.equal(fromTo(en, 'shift', cut, move, true), 'Move the GND wire to the other half of the blue rail beside column\u00a0j.')
 })
 
 test('the length of a heading counts Chinese characters as twice as wide as Latin ones', () => {
@@ -43,13 +48,13 @@ test('the length of a heading counts Chinese characters as twice as wide as Lati
 })
 
 test('sentences about a place on a rail have their spaces in the right spots', () => {
-  assert.equal(assumed(zh, found, { end: 'ground', hole: 'B-12' }, true), '您看不见接 GND 的线，这里先假设它插在 a 旁边的蓝线上。'); assert.equal(assumed(zh, found, { end: 'long', hole: 'f27' }, true), '您看不见灯的长脚，这里先假设它插在 f27 这一排。')
-  assert.match(mustBeLong(zh, found, 'B-12'), /^插在 a 旁边的蓝线的，必须是灯的长脚。/); assert.match(mustBeLong(zh, found, 'f27'), /^插在 f27 的，/); assert.match(mustBeLong(en, found, 'f27'), /^The leg in f27 has to be the long one\./)
-  assert.equal(takenBy(zh, found, { hole: 'B-12', by: 'short' }, true), 'a 旁边的蓝线刚刚标成了灯的短脚，所以这只脚要重新标。'); assert.match(takenBy(en, found, { hole: 'f27', by: 'long' }, true), /^f27 is now marked as the long leg/)
+  assert.equal(assumed(zh, found, { end: 'ground', hole: 'B-12' }, true), '您看不见接 GND 的线，这里先假设它插在 a\u00a0旁边蓝线那排孔里。'); assert.equal(assumed(zh, found, { end: 'long', hole: 'f27' }, true), '您看不见灯的长脚，这里先假设它插在 f27 这一排。')
+  assert.match(mustBeLong(zh, found, 'B-12'), /^插在 a\u00a0旁边蓝线那排孔的，必须是灯的长脚。/); assert.match(mustBeLong(zh, found, 'f27'), /^插在 f27 的，/); assert.match(mustBeLong(en, found, 'f27'), /^The leg in f27 has to be the long one\./)
+  assert.equal(takenBy(zh, found, { hole: 'B-12', by: 'short' }, true), 'a\u00a0旁边蓝线那排孔刚刚标成了灯的短脚，所以这只脚要重新标。'); assert.match(takenBy(en, found, { hole: 'f27', by: 'long' }, true), /^f27 is now marked as the long leg/)
 })
 
 test('the practice page names a rail as the other page does, not by our own number for it', () => {
-  const at = hole => ({ key: 'stops.at', hole }); assert.equal(stopsSay(zh, at('B-5')), '电流走到 a 旁边的蓝线就断了。'); assert.equal(stopsSay(en, at('T+12')), 'The current gets to the red rail beside j and stops.')
+  const at = hole => ({ key: 'stops.at', hole }); assert.equal(stopsSay(zh, at('B-5')), '电流走到 a\u00a0旁边蓝线那排孔就断了。'); assert.equal(stopsSay(en, at('T+12')), 'The current gets to the red rail beside column\u00a0j and stops.')
   assert.equal(stopsSay(zh, at('a12')), '电流走到 a12 就断了。'); assert.equal(stopsSay(zh, { key: 'stops.start', pin: '13' }), '13 号引脚通电了，可是没有线插在上面。')
 })
 
@@ -60,8 +65,32 @@ test('pins read well inside a sentence in both languages', () => {
 
 test('a line that begins with a hole keeps its small letter, every other English one begins with a large one', () => {
   const zero = { ...found, print: { by: -2, flipped: false, side: null } }
-  assert.equal(eitherOf(en, found, 'f26', 'f27'), 'f26 or f27?'); assert.equal(eitherOf(en, zero, 'a1', 'a2'), 'The hole before a0 or a0?'); assert.equal(eitherOf(en, found, 'T+3', 'T-3'), 'The red rail beside j or the blue rail beside j?'); assert.equal(eitherOf(zh, zero, 'a1', 'a2'), 'a0 前面那个孔还是 a0？')
-  assert.equal(begun(en, holeName(en, found, 'B-3')), 'The blue rail beside a')
-  assert.match(takenBy(en, found, { hole: 'B-12', by: 'short' }, true), /^The blue rail beside a is now marked as /); assert.match(takenBy(en, found, { hole: 'f27', by: 'long' }, true), /^f27 is now marked as /)
+  assert.equal(eitherOf(en, found, 'f26', 'f27'), 'f26 or f27?'); assert.equal(eitherOf(en, zero, 'a1', 'a2'), 'The hole before a0 or a0?'); assert.equal(eitherOf(en, found, 'T+3', 'T-3'), 'The red rail beside column\u00a0j or the blue rail beside column\u00a0j?'); assert.equal(eitherOf(zh, zero, 'a1', 'a2'), 'a0 前面那个孔还是 a0？')
+  assert.equal(begun(en, holeName(en, found, 'B-3')), 'The blue rail beside column\u00a0a')
+  assert.match(takenBy(en, found, { hole: 'B-12', by: 'short' }, true), /^The blue rail beside column\u00a0a is now marked as /); assert.match(takenBy(en, found, { hole: 'f27', by: 'long' }, true), /^f27 is now marked as /)
   const side = (from, to, seen) => whyWrong(en, { part: 'x', reason: 'next-column', from, to }, [], seen); assert.match(side('a1', 'a2', zero), /^The hole before a0 and a0 are neighbours/); assert.match(side('f27', 'f26', found), /^f27 and f26 are neighbours/)
+})
+
+test('the name of a rail cannot be taken for a wire, and its letter never stands alone at the end of a line', () => {
+  for (const id of ['T+3', 'T-3', 'B+3', 'B-3']) { assert.match(holeName(zh, found, id), /^[ja]\u00a0旁边[红蓝]线那排孔$/); assert.doesNotMatch(holeTag(zh, found, id), /线/); assert.match(holeName(en, found, id), /column\u00a0[ja]$/) }
+})
+
+test('where the sentence above has just said which rail it is, a button does not say it again', () => {
+  assert.equal(bareName(en, found, 'B-12'), 'the blue rail'); assert.equal(bareName(zh, found, 'T+1'), '红线那排孔'); assert.equal(bareName(en, found, 'f27'), 'f27'); assert.equal(bareName(en, { ...found, seen: { rails: { top: { sign: 'guessed', plus: 'near' } } } }, 'T+3'), 'the inner row of holes')
+})
+
+test('who says that the leg is not in that hole is asked for the right one, not offered the same again', () => {
+  const ask = (t, more) => askHint(t, found, { end: 'resistor-2', ...more }, true)
+  assert.equal(ask(en, { denied: true }), 'Click the hole where it really is.'); assert.equal(ask(en, { denied: true, finger: true }), 'Tap the hole where it really is.'); assert.equal(ask(zh, { denied: true }), '请点它真正插的那个孔。')
+  assert.equal(askTitle(en, { end: 'resistor-2', denied: true }, true), 'So where is the resistor leg?'); assert.equal(askTitle(zh, { end: 'ground', denied: true }, true), '那接 GND 的线插在哪个孔？'); assert.equal(askTitle(en, { end: 'resistor-2' }, true), en('breadboard.end.resistor-2')); assert.equal(askTitle(en, { end: 'short' }, false), en('breadboard.end.any-short'))
+  // What matters more goes first, and without any of it the hint of the question stands there.
+  assert.equal(ask(en, { denied: true, missed: true }), en('breadboard.missed')); assert.equal(ask(en, { denied: true, finger: true, aimed: { hole: 'f27' } }), en('breadboard.sure.hint')); assert.match(ask(en, { denied: true, robbed: { hole: 'f27', by: 'long' } }), /^f27 is now marked/); assert.equal(ask(en, {}), en('breadboard.end.resistor-2.hint'))
+  assert.equal(askHint(en, found, { end: 'signal' }, true), `${en('breadboard.end.signal.hint')} ${en('breadboard.end.point')}`); assert.equal(askHint(en, found, { end: 'signal', finger: true }, true), en('breadboard.end.signal.hint')); assert.equal(askHint(en, found, { end: 'long' }, false), en('breadboard.end.any-long.hint'))
+})
+
+test('a leg that nobody could see: its row has a frame round it, a rail is called by its name', () => {
+  const row = lookSays(en, found, 'c15'), rail = lookSays(en, found, 'B+9'), half = lookSays(en, { boardId: 'split', columns: 63 }, 'B+9')
+  assert.match(row.detail, /^The other legs are right\. .*dashed yellow frame\.$/); assert.match(rail.detail, /has to be in the red rail beside column\u00a0a\. Any hole along it will do\.$/); assert.doesNotMatch(rail.detail, /frame/); assert.match(half.detail, /half with the yellow ring/)
+  assert.match(lookSays(en, found, 'c15', true).detail, /^After that the other legs are right\./)
+  assert.equal(lookSays(zh, found, 'c15').yes, '就在黄框里'); assert.equal(lookSays(zh, found, 'B+9').detail, '其他几只脚都插对了。看不见的这只脚，要插在 a\u00a0旁边红线那排孔里，哪个孔都行。'); assert.doesNotMatch(lookSays(zh, found, 'B+9').yes, /框/)
 })

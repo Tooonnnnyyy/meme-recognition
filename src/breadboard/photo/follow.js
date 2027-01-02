@@ -117,7 +117,10 @@ export function follower(cut, w, h, lens) {
   // So it does not change over to another wire that it touches or crosses.
   function outwards(from) {
     const first = leave(from, roam(from)), own = first && ownLook(first.way), found = own ? leave(from, roam(from, own)) : first
-    return found && { way: found.out ? [...found.way, ...onward(found.way)] : found.way, odd: found.odd, own }
+    if (!found?.out) return found && { way: found.way, odd: found.odd, own }
+    // Beside the board by its own look too, and by that of its last bit where the light is another one there, or where that goes on further the same way.
+    const mine = own ? onward(found.way, own) : [], late = onward(found.way), end = mine.at(-1), met = mine.length && late.some(k => Math.hypot(k % W - end % W, Math.floor(k / W) - Math.floor(end / W)) < FINE * 0.3)
+    return { way: [...found.way, ...(mine.length < FINE * 2 || (met && late.length > mine.length) ? late : mine)], odd: found.odd, own }
   }
 
   // To where it leaves the board, and of several such places to the one that is least odd for
@@ -137,8 +140,8 @@ export function follower(cut, w, h, lens) {
 
   // Beside the board nothing is cut out. There a wire is followed by its look, for as long as
   // that is narrow enough to be a wire: on a table of the same colour it is lost at once.
-  function onward(way) {
-    const tail = way.slice(-2 * FINE), end = tail.at(-1), start = tail[0], usual = middle(tail.map(look)), thick = tail.map(k => depth[k]).sort((a, b) => a - b)[tail.length >> 1], R = Math.ceil(thick * 1.5 + 3), out = []
+  function onward(way, own = null) {
+    const tail = way.slice(-2 * FINE), end = tail.at(-1), start = tail[0], usual = own || middle(tail.map(look)), thick = tail.map(k => depth[k]).sort((a, b) => a - b)[tail.length >> 1], R = Math.ceil(thick * 1.5 + 3), out = []
     let x = end % W, y = Math.floor(end / W), hx = x - start % W, hy = y - Math.floor(start / W), miss = 0, n = Math.hypot(hx, hy) || 1; hx /= n; hy /= n
     const same = (i, j) => { const p = Math.round(i), q = Math.round(j); if (p < 0 || q < 0 || p >= W || q >= Hh) return null; return apart(look(q * W + p), usual) < 0.45 }
     while (out.length < 14 * FINE) {
@@ -163,12 +166,12 @@ export function follower(cut, w, h, lens) {
 
   // A wire to the Arduino from its hole on, and how odd that way is for a wire.
   function wire(hole) { const found = outwards(hole); return found && { ...found, out: soft(found.way.map(spotOf), [hole, null]) } }
-  // Were two wires led along one? Then they lie on each other for some holes and look alike: from where on.
+  // Were two wires led along one? Then they lie on each other for some holes and look alike, or they end in one place: from where on.
   // And do they cross before their housings end?
   function against({ out: p, own }, { out: q, own: other }) {
     let run = 0, most = 0, at = p.length; p.forEach(([x, y], k) => { run = q.some(([s, t]) => Math.hypot(x - s, y - t) < pitch * 0.3) ? run + 1 : 0; if (run > most) { most = run; at = k + 1 - run } })
     const side = ([x, y], [a, b], [c, d]) => Math.sign((c - a) * (y - b) - (d - b) * (x - a)), [f, g] = [p, q].map(l => l.slice(0, FINE * 2.5)), crossed = f.some((a, i) => i && g.some((b, j) => j && side(f[i - 1], g[j - 1], b) * side(a, g[j - 1], b) < 0 && side(g[j - 1], f[i - 1], a) * side(b, f[i - 1], a) < 0))
-    return { same: most * 2 > FINE * 3 && (!own || !other || apart(own, other) < 0.25), at, crossed }
+    const [[x, y], [s, t]] = [p.at(-1), q.at(-1)], joined = Math.hypot(x - s, y - t) < pitch * 0.3; return { same: joined || (most * 2 > FINE * 3 && (!own || !other || apart(own, other) < 0.25)), at, crossed }
   }
 
   const self = {

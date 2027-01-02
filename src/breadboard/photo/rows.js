@@ -49,6 +49,13 @@ function ends(found, frame) {
 // Do they end where the holes end? If not, the board is one that is not known here, or the grid lies wrong.
 export function endsRight(found, frame) { const { bare, more } = ends(found, frame); return bare < 3 && !more }
 
+// Does a stretch of six rows lie between the real ones? Then there are more holes half a row further on than on the rows.
+// On real boards the difference is 0.05 at most, where a grid had slipped it was 0.3.
+export function between({ columns, lens }, frame) {
+  const on = rowsSeen(frame, lens, 0, columns - 1), off = rowsSeen(frame, lens, 0.5, columns - 1.5)
+  return rows(0, columns - 7).some(from => { const all = rows(from, from + 5).filter(u => on.get(u) !== null && off.get(u + 0.5) !== null); return all.length > 4 && all.reduce((sum, u) => sum + off.get(u + 0.5) - on.get(u), 0) / all.length > 0.15 })
+}
+
 // With one half of the strip hidden or outside the photo, a rail beside the other half fills the place of two of its
 // rows, and the row beyond those two shows no hole at all; or it lies outside the photo, and the two have a gap after
 // every five holes. Then everything lies seven rows too far across. It is moved back when that puts the rail where
@@ -57,7 +64,7 @@ const MOVED = [[2, [3, 4], 7], [9, [8, 7], -7]]           // the row without a h
 export function offRail(found, frame) {
   const open = openIn(frame, found), shown = shownIn(found.lens, frame), inView = v => rows(0, found.columns - 1).filter(u => shown(u, v)), share = (all, v) => all.filter(u => open(u, v)).length / all.length
   const gaps = ([v, w]) => { const all = inView(v).filter(u => shown(u, w)), half = found.columns / 2; return [all.filter(u => u < half), all.filter(u => u >= half)].some(part => rows(0, 5).some(p => { const gap = part.filter(u => u % 6 === p), rest = part.filter(u => u % 6 !== p); return gap.length > 1 && [v, w].every(r => share(gap, r) < 0.1 && share(rest, r) >= 0.7) })) }
-  const off = MOVED.find(([out, two]) => { const a = inView(out), b = inView(two[0]); return b.length >= IN_VIEW && share(b, two[0]) >= HOLES && (a.length < IN_VIEW ? gaps(two) : share(a, out) < 0.05) })?.[2]; if (!off) return found
+  const off = MOVED.find(([out, two]) => { const a = inView(out); return two.some(v => { const b = inView(v); return b.length >= IN_VIEW && share(b, v) >= HOLES }) && (a.length < IN_VIEW ? gaps(two) : share(a, out) < 0.05) })?.[2]; if (!off) return found
   const boardId = BOARDS[found.boardId].railGroups ? found.boardId : 'half', { columns } = BOARDS[boardId], { width, height } = frame, fine = settle(frame, shiftGrid(found.seen.H, 0, off), columns), place = fine && fitWarp(fine.H, columns, fine.spots), rails = fine && railsBeside(frame, { ...fine, columns, boardId }, place || undefined)
   return rails?.[off > 0 ? 'top' : 'bottom']?.score ? { ...foundBy({ H: fine.H, columns, boardId, rails, width, height, warp: place?.data ?? null, print: null }, found.sure), others: found.others } : { ...found, sure: false }
 }
@@ -75,6 +82,11 @@ function counted(found, { turned, by, least = 0 }, frame) {
   const next = laidOn(slid, frame, boardId, Math.max(0, by), Math.min(columns - 1, end)) || ending(slid, frame, boardId, false); return ends(next, frame).bare < 3 && (boardId !== 'full64' || showsMore(next)) ? next : null
 }
 
+// Is one of the rows before the first number without holes? Then that is bare plastic or a printed letter.
+function bareBefore(found, { turned, by }, frame) {
+  if (!frame) return false; const last = found.columns - 1, like = likely(frame, found, 0, last); return rows(0, -by - 1).map(k => like(turned ? last - k : k)).some(e => e !== null && e < REAL)
+}
+
 // The board with its rows and letters as they are printed; names is what readPrint found. Null when they do not fit the holes.
 export function asPrinted(found, names, frame = null) {
   let way = names, offset = 0, side = null, total = null
@@ -85,7 +97,7 @@ export function asPrinted(found, names, frame = null) {
     side = feet(names.top) >= feet(names.bottom) ? 'top' : 'bottom'; way = { ...names[side], wide: true }; offset = sum % 2 ? way.by : sum / 2
     if (way.turned) side = side === 'top' ? 'bottom' : 'top'
     total = found.columns + 1 + sum
-  } else if (found.columns >= BOARDS.full.columns && (way.by === -1 || way.by === -2)) offset = way.by    // some long boards count from the second or third row
+  } else if (found.columns >= BOARDS.full.columns && (way.by === -1 || way.by === -2) && !bareBefore(found, way, frame)) offset = way.by    // some long boards count from the second or third row
   const right = counted(found, { turned: way.turned, by: way.by - offset, least: names.least }, frame)
   // Numbers that are read along a lying board go with an a at the top, on every board looked at.
   return right && foundBy({ ...right.seen, print: offset || way.wide ? { by: offset, flipped: Boolean(way.wide), side, ...(side && { sum: total }) } : null }, right.sure)

@@ -4,7 +4,7 @@ import { BOARDS } from './core/board.js'
 import { ENDS, alarmOf } from './core/checkup.js'
 import { lettersOf } from './photo/names.js'
 import { magnify } from './photo/pointer.js'
-import { assumed, begun, eitherOf, fromTo, holeName, holeTag, insideSays, legName, legTag, lengthOf, mustBeLong, takenBy, together, whyWrong } from './words.js'
+import { askHint, askTitle, assumed, bareName, begun, eitherOf, fromTo, holeName, holeTag, insideSays, legName, legTag, lengthOf, lookSays, mustBeLong, together, whyWrong } from './words.js'
 
 const LONG = 21
 const TEST = 'void setup() {\n  pinMode(13, OUTPUT);\n  digitalWrite(13, HIGH);\n}\nvoid loop() {}\n'
@@ -23,10 +23,10 @@ function Sure({ t, found, aimed, onSure }) {
   return <button className="main sure" disabled={!aimed} onClick={onSure}>{text}</button>
 }
 
-export function Corners({ t, k, off, board, onBoard, onBack, finger, aimed, onSure }) {
+export function Corners({ t, k, off, missed, board, onBoard, onBack, finger, aimed, onSure }) {
   // Nobody can tell a board of 63 rows from one of 64 without counting, so the far corners go by their place.
-  const hole = ['a1', 'j1'][k], line = k === 2 ? 'j' : 'a', far = 1 < k
-  return <><Title title={far ? t('breadboard.corner.last', { line }) : t('breadboard.corner.ask', { hole })}><p>{t(`breadboard.corner.${off === 'grid' ? off : off ? 'off' : far ? 'far' : 'hint'}`, { hole })}</p></Title>
+  const hole = ['a1', 'j1'][k], line = k === 2 ? 'j' : 'a', far = 1 < k, hint = missed ? 'missed' : off === 'grid' ? off : off ? 'off' : far ? 'far' : 'hint'
+  return <><Title title={far ? t('breadboard.corner.last', { line }) : t('breadboard.corner.ask', { hole })}><p>{t(`breadboard.corner.${hint}`, { hole })}</p></Title>
     <div className="actions ask" role="group" aria-label={t('breadboard.corner.rows')}>{(finger || aimed) && <Sure t={t} aimed={aimed} onSure={onSure} />}<span className="which">{t('breadboard.corner.rows')}</span>{Object.entries(BOARDS).map(([id, b]) => <button key={id} aria-pressed={board === id} onClick={() => onBoard(id)}>{t(id === 'full' ? 'breadboard.corner.long' : 'breadboard.corner.size', { rows: b.columns })}</button>)}<button onClick={onBack}>{t('breadboard.back')}</button></div></>
 }
 
@@ -63,12 +63,11 @@ export function Name({ t, shot, found, hole, line, off, onName, onBack }) {
 
 // full: all six are marked, so there is an answer to go back to.
 // robbed: this leg was marked before, in a hole that now belongs to another one.
-export function Ask({ t, found, end, at, legsKnown, full, robbed, missed, finger, aimed, onSure, onHidden, onBack, onUnsure, onDone }) {
-  const key = (end === 'long' || end === 'short') && !legsKnown ? `any-${end}` : end, touch = finger || aimed
-  const hint = finger && aimed ? t('breadboard.sure.hint') : missed ? t('breadboard.missed') : robbed ? takenBy(t, found, robbed, legsKnown) : t(`breadboard.end.${key}.hint`)
-  return <><Title title={t(`breadboard.end.${key}`)}><p>{together(t, hint, !touch && end === 'signal' && t('breadboard.end.point'))}</p></Title>
+export function Ask({ t, found, end, at, legsKnown, full, robbed, denied, missed, finger, aimed, onSure, onHidden, onBack, onUnsure, onDone }) {
+  const touch = finger || aimed
+  return <><Title title={askTitle(t, { end, denied }, legsKnown)}><p>{askHint(t, found, { end, finger, aimed, missed, robbed, denied }, legsKnown)}</p></Title>
     <div className="actions ask">{touch && <Sure t={t} found={found} aimed={aimed} onSure={onSure} />}{full && !touch && <button className="main" onClick={onDone}>{t('breadboard.done')}</button>}
-      <button onClick={onHidden}>{t('breadboard.hidden')}</button>{end === 'long' && <button aria-pressed={!legsKnown} onClick={onUnsure}>{t('breadboard.unsure')}</button>}{full && touch && <button onClick={onDone}>{t('breadboard.done')}</button>}{!full && at > 0 && <button onClick={onBack}>{t('breadboard.back')}</button>}</div></>
+      <button onClick={onHidden}>{t('breadboard.hidden')}</button>{end === 'long' && <button aria-pressed={!legsKnown} onClick={onUnsure}>{t('breadboard.unsure')}</button>}{full && touch && <button onClick={onDone}>{t('breadboard.done')}</button>}{!full && (denied || at > 0) && <button onClick={onBack}>{t('breadboard.back')}</button>}</div></>
 }
 
 // Under X-ray, for any circuit: what is joined to the hole that was touched.
@@ -116,12 +115,13 @@ function Step({ t, v, shot, found, legsKnown, onTry, onMarks }) {
   const title = turn ? t('breadboard.turned.title') : fromTo(t, 'shift', found, v, legsKnown)
   return <><Title title={title}><p>{together(t, v.kind === v.step ? whyWrong(t, v.d.fix, v.d.parts, found) : t(`breadboard.why.${v.kind}`), guess ? assumed(t, found, guess, legsKnown) : v.left > 0 && t('breadboard.shift.left', { count: v.left }))}</p></Title>
     <Proof t={t} shot={shot} found={found} hole={hole} tone="#ff5a4d" />
-    <div className="actions"><button className="main" onClick={onTry}>{t(turn ? 'breadboard.turned.try' : 'breadboard.shift.try')}</button><button onClick={() => onMarks(end)}>{t('breadboard.proof.no', { hole: holeName(t, found, hole) })}</button></div></>
+    <div className="actions"><button className="main" onClick={onTry}>{t(turn ? 'breadboard.turned.try' : 'breadboard.shift.try')}</button><button onClick={() => onMarks(end, true)}>{t('breadboard.proof.no', { hole: bareName(t, found, hole) })}</button></div></>
 }
 
 function Look({ t, v, shot, found, legsKnown, after, photo, onThere, onMarks }) {
-  return <><Title title={t('breadboard.look.title', { what: legName(t, v.end, legsKnown) })}><p>{t(after ? 'breadboard.look.after' : 'breadboard.look.detail')}</p></Title><Proof t={t} shot={shot} found={found} hole={v.hole} tone="#ffc23d" />
-    <div className="actions ask"><button className="main" onClick={() => onThere(v.end, v.hole)}>{t('breadboard.look.yes')}</button><button onClick={() => onMarks(v.end)}>{t('breadboard.look.mark')}</button>{photo}</div></>
+  const { detail, yes } = lookSays(t, found, v.hole, after)
+  return <><Title title={t('breadboard.look.title', { what: legName(t, v.end, legsKnown) })}><p>{detail}</p></Title><Proof t={t} shot={shot} found={found} hole={v.hole} tone="#ffc23d" />
+    <div className="actions ask"><button className="main" onClick={() => onThere(v.end, v.hole)}>{yes}</button><button onClick={() => onMarks(v.end, true)}>{t('breadboard.look.mark')}</button>{photo}</div></>
 }
 
 // It works on the screen: now the same on the real board.

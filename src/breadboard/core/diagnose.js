@@ -131,6 +131,9 @@ function judge(lesson, roles, board, parts) {
   return { cost, routes }
 }
 
+// Does everything happen that the lesson asks for? roles: from diagnose.
+export const doesAll = (lesson, parts, roles, boardId = 'half') => judge(lesson, roles, getBoard(boardId), parts).cost === 0
+
 // ---- the smallest repair ----
 
 // A wire is easy to move; a lamp or resistor leg drags its other leg along.

@@ -21,13 +21,13 @@ test('a row without a number of its own is simply "these five holes"', () => {
 })
 
 test('a rail is one piece from end to end, apart from the rails on the other side', () => {
-  assert.equal(title(en, half, 'T+7'), 'The red rail beside j is one piece of metal.'); assert.equal(title(zh, half, 'T+7'), 'j 旁边的红线整条是同一片金属。'); assert.match(hint(en, half, 'B-3'), /other side/); assert.match(hint(zh, half, 'B-3'), /对面/)
-  const plain = { ...half, seen: { rails: { top: { plus: 'near', sign: 'guessed' }, bottom: null } } }; assert.equal(title(en, plain, 'T+3'), 'The inner row of holes beside j is one piece of metal.')
+  assert.equal(title(en, half, 'T+7'), 'The red rail beside column\u00a0j is one piece of metal.'); assert.equal(title(zh, half, 'T+7'), 'j\u00a0旁边红线那排孔，整条是同一片金属。'); assert.match(hint(en, half, 'B-3'), /other side/); assert.match(hint(zh, half, 'B-3'), /对面/)
+  const plain = { ...half, seen: { rails: { top: { plus: 'near', sign: 'guessed' }, bottom: null } } }; assert.equal(title(en, plain, 'T+3'), 'The inner row of holes beside column\u00a0j is one piece of metal.')
 })
 
 test('on a long board nobody knows whether a rail is cut in the middle, until somebody says so', () => {
   assert.match(hint(en, long, 'T+7'), /cut it in the middle/); assert.match(hint(zh, long, 'T+7'), /中间断开/); assert.doesNotMatch(hint(en, half, 'T+7'), /cut/); assert.doesNotMatch(hint(en, long, 'c4'), /cut/)
-  const cut = { boardId: 'split', columns: 63 }; assert.equal(title(en, cut, 'T+7'), 'This half of the red rail beside j is one piece of metal.'); assert.equal(title(zh, cut, 'T+7'), 'j 旁边的红线，这半段是同一片金属。'); assert.doesNotMatch(hint(en, cut, 'T+7'), /cut/)
+  const cut = { boardId: 'split', columns: 63 }; assert.equal(title(en, cut, 'T+7'), 'This half of the red rail beside column\u00a0j is one piece of metal.'); assert.equal(title(zh, cut, 'T+7'), 'j\u00a0旁边红线那排孔，这半段是同一片金属。'); assert.doesNotMatch(hint(en, cut, 'T+7'), /cut/)
 })
 
 const seen = boardId => { const { columns } = getBoard(boardId); return { boardId, columns, lens: makeLens({ H: view({ tilt: 0.3 }), columns, boardId, rails: null, width: 960, height: 540 }) } }

@@ -2,7 +2,7 @@
 // way of the current, and the metal clips it uses.
 import { getBoard } from './board.js'
 import { clipOf, simulate } from './circuit.js'
-import { trace } from './diagnose.js'
+import { applyFix, doesAll, trace } from './diagnose.js'
 
 const isOn = l => l.state !== 'dark'
 
@@ -39,4 +39,25 @@ export function storyOf(d) {
   if (d.story.stopsAt) return { key: 'stops.at', hole: d.story.stopsAt }
   const pin = d.story.state.high?.[0] || '5V'
   return d.story.path.length ? { key: 'stops.nowhere' } : { key: 'stops.start', pin }
+}
+
+// A nudge towards the fault that does not name the part. Only what holds for this very fault is said: a leg belongs on
+// the strip where the current stops if putting one there makes everything work.
+export function hintOf(lesson, parts, d, boardId = 'half') {
+  const { fix } = d, board = getBoard(boardId); if (!fix) return null
+  if (fix.kind === 'turn') return 'hint.turn'
+  if (fix.reason === 'same-clip') return 'hint.same'
+  if (fix.reason === 'wrong-pin') return 'hint.pin'
+  const net = d.story.stopsAt && clipOf(board, d.story.stopsAt), used = new Set(parts.flatMap(p => p.ends)), free = net && board.holes.find(h => h.net === net && !used.has(h.id))
+  const helps = (p, end) => doesAll(lesson, applyFix(parts, { kind: 'move', part: p.id, end, to: free.id }), d.roles, boardId)
+  if (free && parts.some(p => p.type !== 'button' && p.ends.some((e, k) => !e.startsWith('pin:') && clipOf(board, e) !== net && helps(p, k)))) return 'hint.strip'
+  return [fix.from, fix.to].every(h => board.byId.get(h)?.kind === 'rail') ? 'hint.rail' : 'hint.row'
+}
+
+// The parts the current goes through, as far as it gets, each with the two holes of it. fix: the one to be moved is among
+// them, marked, or comes after them.
+export function wayOf(d, parts, fix = null) {
+  const rows = d.story.path.map(l => ({ part: parts.find(p => p.id === l.part), from: l.from, to: l.to, ok: l.part !== fix?.part })), part = fix && parts.find(p => p.id === fix.part)
+  if (part && rows.every(r => r.ok)) { const from = fix.from || part.ends[0]; rows.push({ part, from, to: part.ends.find(e => e !== from), ok: false }) }
+  return rows
 }

@@ -93,7 +93,7 @@ export class PhotoView {
     const { ctx: c, fit: f, dpr: d, story, size: [w, h], pitch } = this
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.canvas.width, this.canvas.height); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); c.lineJoin = c.lineCap = 'round'
     const over = this.began !== null && story ? (now - this.started) * SPEED - story.path.total : -1
-    if (over > 1300 && !this.fade && !this.calm) { if (!this.still) this.keep_(now); if (this.still !== 'making') { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.still, 0, 0); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); const goes = story.lit || story.round; if (goes) this.onPhoto(() => this.beads(story, story.path.total, 1, now)); if (story.lit) this.light(story, 1, now); this.names(story, 1); return goes } }
+    if (over > 1300 && !this.fade && !this.glide && !this.calm) { if (!this.still) this.keep_(now); if (this.still !== 'making') { c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(this.still, 0, 0); c.setTransform(d * f.scale, 0, 0, d * f.scale, d * f.x, d * f.y); const goes = story.lit || story.round; if (goes) this.onPhoto(() => this.beads(story, story.path.total, 1, now)); if (story.lit) this.light(story, 1, now); this.names(story, 1); return goes } }
     const age = this.fade ? (now - this.fade.at) / 320 : 1, old = age < 1 ? this.fade : null; if (age >= 1) this.fade = null
     const both = (now_, before) => { if (old && before) { c.drawImage(before, 0, 0, w, h); c.globalAlpha = age; c.drawImage(now_, 0, 0, w, h); c.globalAlpha = 1 } else c.drawImage(now_, 0, 0, w, h) }
     both(this.sharp && f.scale * d > 1 ? this.sharp : this.picture, old?.picture)

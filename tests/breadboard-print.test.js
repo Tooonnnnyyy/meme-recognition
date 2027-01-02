@@ -86,3 +86,8 @@ test('a board without numbers: the page hears that nobody has read them; one tha
   const size = { width: 1000, height: 620, boardId: 'half' }, frame = drawBoard({ ...size, H: view({ ...size, pitch: 26 }) }), news = []; readPhoto([frame], n => news.push(n)); assert.equal(news[0].named, false)
   const { found } = news[0], again = []; readPhoto([frame], n => again.push(n), found.seen); assert.ok(!again.some(n => 'found' in n)); assert.ok(again.some(n => n.odds))
 })
+
+test('what is told of a photo leaves out a rail that was snapped off', () => {
+  const size = { width: 1000, height: 560, boardId: 'half' }, tell = rails => { const news = []; readPhoto([drawBoard({ ...size, H: view({ ...size, pitch: 26 }), rails })], n => news.push(n)); return news[0].found.seen.rails }
+  const gone = tell({ top: null }); assert.equal(gone.top.off, true); assert.ok(!gone.bottom.off); assert.ok(!tell({}).top.off)
+})

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { asPrinted, byTwoTaps, holeToAsk, otherToAsk, renumber, resized, rowsSeen, rowsToTap } from '../src/breadboard/photo/rows.js'
+import * as rowsOf from '../src/breadboard/photo/rows.js'
 import { printed, rowAt } from '../src/breadboard/photo/names.js'
 import { readPrint } from '../src/breadboard/vision/print.js'
 import { decodeModel } from '../src/breadboard/vision/reader.js'
@@ -12,6 +12,8 @@ import { BOARDS, getBoard } from '../src/breadboard/core/board.js'
 import { fitHomography, invert } from '../src/breadboard/vision/homography.js'
 import { slideColumns, spotsNear, turnAround } from '../src/breadboard/vision/lattice.js'
 import { bent, drawBoard, view } from './helpers/draw-board.js'
+
+const { asPrinted, between, byTwoTaps, holeToAsk, otherToAsk, renumber, resized, rowsSeen, rowsToTap } = rowsOf
 
 const model = decodeModel(JSON.parse(readFileSync(new URL('../src/breadboard/vision/print-model.json', import.meta.url))))
 const size = { width: 1400, height: 620 }, grid = (H, boardId) => foundBy({ H, columns: { mini: 17, half: 30, full: 63 }[boardId], boardId, rails: null, ...size, warp: null }, true)
@@ -126,6 +128,25 @@ test('a board is only sure when its rows end where the holes end', () => {
   assert.equal(sure(drawBoard({ ...size, H, covered: (u, v) => end(u, v) && Math.floor(u * 3) % 2 === 0 && Math.floor(v * 2.6) % 2 === 0 }), grid(H, 'half')), true)
   // One row of real holes without a ring: some boards have a row more than any that is known here.
   const L = view({ ...size, boardId: 'full', pitch: 20 }); assert.equal(sure(drawBoard({ ...size, boardId: 'full', H: L }), grid(slideColumns(L, 1), 'full')), false)
+})
+
+test('a grid that lies between the rows for a stretch is never sure', () => {
+  // One half of the strip is outside the photo and the board is seen at a slant: with too little to hold on to, the grid slips
+  // by half a row towards one end, while it fits everywhere else.
+  const H = view({ ...size, boardId: 'full', pitch: 34, dx: 380 }), frame = drawBoard({ ...size, boardId: 'full', H }), sure = H => numbered(grid(H, 'full'), frame).found.sure; assert.equal(sure(H), true)
+  // Places u are drawn together towards the first row: off by half a row at row 1, by nothing from row 12 on.
+  const slipped = grid(H, 'full'), fits = slipped.lens, slip = u => u + 0.55 * Math.max(0, 1 - u / 9); const lens = { ...fits, at: (u, v, deep) => fits.at(slip(u), v, deep), bend: (u, v) => fits.bend(slip(u), v) }
+  assert.equal(between({ ...slipped, lens }, frame), true); assert.equal(between(slipped, frame), false)
+  // Parts that lie on some rows do not count as gaps between them.
+  const busy = drawBoard({ ...size, boardId: 'full', H, covered: (u, v) => v > -0.6 && v < 11.6 && Math.floor(u / 2) % 3 === 0 && Math.floor(v) % 3 !== 1 ? [40, 90, 170] : false }); assert.equal(between(grid(H, 'full'), busy), false)
+})
+
+test('numbers that start on a later row are not believed where only bare plastic or a letter stands before the first one', () => {
+  // Some long boards print their 0 or 1 on the second or third row. Here the rows before it are the printed letters.
+  const H = view({ ...size, boardId: 'full', pitch: 34, dx: 560 }), frame = letters(drawBoard({ ...size, boardId: 'full', H }), H), early = grid(slideColumns(H, -1), 'full'), right = asPrinted(early, { turned: false, by: -1, wide: false }, frame)
+  assert.ok(right, 'the numbers are believed'); assert.equal(right.seen.print, null, 'and the board counts like any other'); assert.ok(beside(right, 'a1', at(H, 0, 11)) < 0.1); assert.ok(beside(right, 'a20', at(H, 19, 11)) < 0.1)
+  // With real holes before the first number it is such a board.
+  const odd = asPrinted(grid(H, 'full'), { turned: false, by: -2, wide: false }, drawBoard({ ...size, boardId: 'full', H })); assert.equal(odd.seen.print.by, -2); assert.ok(beside(odd, 'a1', at(H, 0, 11)) < 0.1)
 })
 
 test('two looks that count their rows differently agree when both find the same numbers at the same holes', () => {
@@ -318,9 +339,10 @@ test('two looks that agree by their numbers still do when the 64th row is added 
 })
 
 test('where only one half of the strip can be seen, the rail beside it is not taken for the other half', () => {
-  const plate = [90, 95, 110], over = { 'a flat part over j to f': { covered: (u, v) => v < 5.5 && v > -7 && plate }, 'a flat part over e to a': { covered: (u, v) => v > 5.5 && v < 18 && plate }, 'a photo that ends at the groove': { dy: -310 }, 'a photo that ends at the groove and behind the last hole of the rail': { dy: -310, cut: 11 + 3.2 + 1.6 } }
+  const plate = [90, 95, 110], top = (u, v) => v < 5.5 && v > -7 && plate, plugs = (u, v, n) => Math.abs(v - 12 - n) < 0.5 && u % 5 < 3 && plate
+  const over = { 'a flat part over j to f': { covered: top }, 'the same, and things over more than half of the outer row of the rail': { covered: (u, v, n) => plugs(u, v, n) || top(u, v) }, 'a flat part over e to a': { covered: (u, v) => v > 5.5 && v < 18 && plate }, 'a photo that ends at the groove': { dy: -310 }, 'a photo that ends at the groove and behind the last hole of the rail': { dy: -310, cut: 11 + 3.2 + 1.6 } }
   for (const [said, set] of Object.entries(over)) for (const near of [2.8, 3.2]) {
-    const H = view({ ...size, boardId: 'full', pitch: 21, ...set }), height = set.cut ? Math.round(at(H, 31, set.cut - 3.2 + near)[1]) : size.height, frame = drawBoard({ ...size, height, boardId: 'full', H, near, covered: set.covered }), { found } = numbered(findInPhoto(() => frame), frame), back = invert(H), here = `${said}, rails ${near} away`; assert.ok(found.sure, here)
+    const H = view({ ...size, boardId: 'full', pitch: 21, ...set }), height = set.cut ? Math.round(at(H, 31, set.cut - 3.2 + near)[1]) : size.height, frame = drawBoard({ ...size, height, boardId: 'full', H, near, covered: set.covered && ((u, v) => set.covered(u, v, near)) }), { found } = numbered(findInPhoto(() => frame), frame), back = invert(H), here = `${said}, rails ${near} away`; assert.ok(found.sure, here)
     const truly = id => { const [x, y] = found.lens.hole(id), z = back[6] * x + back[7] * y + back[8]; return (back[3] * x + back[4] * y + back[5]) / z }, seen = ['top', 'bottom'].filter(side => found.seen.rails[side].score); assert.equal(seen.length, 1, `${here}: one rail`)
     for (const h of getBoard('full').holes) {
       if (h.kind === 'rail' ? !seen.includes(h.id[0] === 'T' ? 'top' : 'bottom') : h.index % 20) continue

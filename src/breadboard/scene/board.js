@@ -95,6 +95,7 @@ export function makeBoard({ boardId = 'half', rails = null, glass: only = false,
   }
   sweep(0)
   const glow = (net, color) => { const out = new THREE.Group(); for (const p of places.get(net) || []) { for (const [geometry, opacity, x, long] of p.rail ? [[BAR_ALONG, 0.95, (p.from + p.to) / 2, p.to - p.from], [ALONG, 0.5, p.x, 1.04]] : [[BAR, 0.95, p.x, 1.04], [STRIP, 0.5, p.x, 1.04]]) { const m = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); m.position.set(x, 0, p.z); m.scale.set(long, 1, 1.01); m.renderOrder = 3; out.add(m) } } return out }
-  const dispose = () => group.traverse(o => { if (o.geometry && !SHARED.has(o.geometry)) o.geometry.dispose(); for (const m of [o.material].flat().filter(Boolean)) { m.map?.dispose(); m.normalMap?.dispose(); m.dispose() } })
+  // The shared shapes too: every renderer that has drawn one waits to hear that it is gone. Another board that is still there uploads it again.
+  const dispose = () => { SHARED.forEach(g => g.dispose()); group.traverse(o => { o.geometry?.dispose(); for (const m of [o.material].flat().filter(Boolean)) { m.map?.dispose(); m.normalMap?.dispose(); m.dispose() } }) }
   return { group, sweep, glow, places, dispose, size: board }
 }

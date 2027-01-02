@@ -2,7 +2,7 @@
 import { decodeModel, readCells } from '../vision/reader.js'
 import { sheetFeatures } from '../vision/sheets.js'
 import { busyPart, edged, findInPhoto, foundBy } from './read.js'
-import { alike, asPrinted, endsRight, offRail, resized } from './rows.js'
+import { alike, asPrinted, between, endsRight, offRail, resized } from './rows.js'
 import { oddsOf } from './second.js'
 import { readPrint } from '../vision/print.js'
 import weights from '../vision/reader-model.json' with { type: 'json' }
@@ -25,5 +25,5 @@ export function numbered(looked, frame) {
   const first = read(found), fit = resized(first || found, frame, Boolean(first)), right = first ? fit : fit !== found && read(fit), last = right || fit
   // Two looks that begin at different rows agree after all when both find the same numbers at the same holes.
   const sure = last.sure || Boolean(right && found.others?.some(o => { const other = read(offRail(o, frame)); return other && [first, right].some(r => r && alike(r, other, frame)) }))
-  return { found: { ...last, sure: sure && endsRight(last, frame) }, named: Boolean(right) }
+  return { found: { ...last, sure: sure && endsRight(last, frame) && !between(last, frame) }, named: Boolean(right) }
 }

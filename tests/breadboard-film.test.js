@@ -113,6 +113,19 @@ test('the current that keeps running passes below the names, not over them', () 
   } finally { [globalThis.document, globalThis.requestAnimationFrame] = before }
 })
 
+test('while the photo still moves in on something, the picture is not taken for finished', () => {
+  // After "unplug the cable" the current has long been round when the photo moves in on the two holes. A copy made on the
+  // way would stay on the screen, with the names of the end beside it.
+  const tools = { measureText: text => ({ width: text.length * 10 }), createRadialGradient: () => ({ addColorStop() {} }), getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }
+  const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : (...a) => tools[k]?.(...a)), set: (o, k, v) => { o[k] = v; return true } }), canvas = () => ({ width: 0, height: 0, getContext: () => ctx })
+  const before = [globalThis.document, globalThis.requestAnimationFrame]; globalThis.document = { createElement: canvas, hidden: false }; globalThis.requestAnimationFrame = () => 1
+  try {
+    const v = new PhotoView(canvas(), { lens, boardId: front.boardId, size: front.size, keep: FRONT.keep }), now = performance.now(), { x, y, w, h } = FRONT.keep; v.resize(700, 500, 1); v.setPicture(canvas(), canvas()); v.setStory(frontStory(lens, front, false)); v.play(now - 60000)
+    v.draw(now); assert.ok(v.still, 'at rest a copy is kept'); v.approach({ x: x + w / 3, y: y + h / 3, w: w / 3, h: h / 3 }); const from = v.glide.at; for (const ms of [0, 200, 500]) { v.draw(from + ms); assert.ok(v.glide && !v.still, `${ms} ms on the way`) }
+    v.draw(from + 5000); v.draw(from + 5016); assert.ok(!v.glide && v.still, 'and again when it has arrived')
+  } finally { [globalThis.document, globalThis.requestAnimationFrame] = before }
+})
+
 test('whoever only looks inside sees the metal under one hole glow: below the parts, and without any current', () => {
   const calls = [], tools = { measureText: text => ({ width: text.length * 10 }), createRadialGradient: () => ({ addColorStop() {} }), getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }
   const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : (...a) => { calls.push(k === 'drawImage' ? a[0].name || 'film' : k); return tools[k]?.(...a) }), set: (o, k, v) => { o[k] = v; return true } }), canvas = name => ({ name, width: 0, height: 0, getContext: () => ctx })
